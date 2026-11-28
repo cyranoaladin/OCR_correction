@@ -12,10 +12,10 @@ from pydantic import BaseModel, Field, StrictBool
 
 from . import plan_trial, provider_siwc
 from .api_pricing import api_quote
-from .assistance import VerificationReason, plan, verification_metadata, verification_options, verification_scope
+from .assistance import VerificationReason, plan, preflight_request_fingerprint, verification_metadata, verification_options, verification_scope
 from .circuit_preparation import LEGACY_ASSISTANCE, assert_ancienne_copie, assert_circuit_non_actif
 from .copies import conditions_for, current, get_assessment, get_copy, page_record
-from .documents import crop_size, limits
+from .documents import DocumentError, crop_size, limits
 from .grading import IDENTIFIER
 from .idempotency import Mutation, MutationKey, record_batch, replay_batch, replay_job
 from .local_ocr import available as local_ocr_available
@@ -366,16 +366,24 @@ def api_preflight_token(store, values, figures, nonce):
     return hmac.digest(secret.encode(), seal.encode(), "sha256").hex()
 
 
-def issued_api_preflight(conn, token, *, issue=False):
+def issued_api_preflight(conn, token, *, issue=False, reused_jobs=()):
+    reused = {row["id"] for row in reused_jobs}
     key = "openai.preflights"
     row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
     tokens = load(row[0]) if row else []
     if issue:
-        tokens = [*tokens[-63:], token]
-    elif token in tokens:
-        tokens.remove(token)
+        # A job selected for reuse must never turn into a new send under this preview.
+        record = {"token": token, "reused": sorted(reused)} if reused else token
+        tokens = [*tokens[-63:], record]
     else:
-        raise HTTPException(409, "L’aperçu enregistré n’est plus disponible. Préparez-en un nouveau.")
+        for index, record in enumerate(tokens):
+            if record == token or isinstance(record, dict) and record.get("token") == token:
+                if isinstance(record, dict) and not set(record["reused"]).issubset(reused):
+                    raise HTTPException(409, "La tâche prévue pour cette analyse a changé. Préparez un nouvel aperçu.")
+                tokens.pop(index)
+                break
+        else:
+            raise HTTPException(409, "L’aperçu enregistré n’est plus disponible. Préparez-en un nouveau.")
     conn.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, dump(tokens)))
 
 
@@ -429,7 +437,13 @@ def api_plan(store, conn, identifier, source, body):
         details["reference_review_criteria"] = prepared["reference_review_criteria"]
     if kind == "verify":
         details["verification"] = verification_metadata(prepared["selector"], copy["version"], assessment["version"])
-    return {**prepared, "strict_copy_version": True}, details
+    try:
+        fingerprint = preflight_request_fingerprint(store, source["model"], kind, prepared)
+    except (OSError, DocumentError) as error:
+        raise HTTPException(409, "Une page du prévol est illisible. Vérifiez la copie.") from error
+    except ProviderError as error:
+        raise provider_exception(error) from None
+    return {**prepared, "strict_copy_version": True, "request_sha256": fingerprint}, details
 
 
 def api_preflight_blocker(status, payload, account, figures, estimate, costs=(), *, requires_vision=False, qualification=None):
@@ -445,6 +459,44 @@ def api_preflight_blocker(status, payload, account, figures, estimate, costs=(),
     if any(cost is not None and micro(cost) > reserve for cost in costs):
         return "Le montant prévu par opération doit couvrir son coût estimé."
     return None
+
+
+def assistance_reservations(conn, payload, plans, stamp, figures):
+    """Exclude only the matching assistance jobs' own movements when sealing the budget."""
+    if payload.provider != "openai" or not stamp:
+        return {}, figures
+    plans = dict(plans)
+    rows = conn.execute("""SELECT * FROM job AS j WHERE provider='openai' AND kind=? AND model=?
+        AND target IN (SELECT value FROM json_each(?))
+        AND (state IN ('queued','running','pausing','paused','cancelling')
+             OR (kind='feedback' AND state='awaiting_review' AND NOT EXISTS (
+                 SELECT 1 FROM audit WHERE kind='feedback_api_review' AND entity=j.target
+                 AND json_extract(data,'$.job_id')=j.id)))
+        ORDER BY id DESC""", (payload.kind, payload.model, dump(list(plans))))
+    matched = {}
+    for row in rows:
+        entry = load(row["payload"])
+        if row["target"] in matched or not entry.get("identity") or account_stamp(entry["identity"]) != stamp:
+            continue
+        recorded = entry.get("plan", {})
+        current = plans[row["target"]]
+        # Historical authorizations sealed the teaching plan before the full request hash was added.
+        if "request_sha256" not in recorded:
+            current = {key: value for key, value in current.items() if key != "request_sha256"}
+        if recorded == current:
+            matched[row["target"]] = dict(row)
+    reserved = sum(row["estimate"] for row in matched.values() if row["state"] != "awaiting_review")
+    charged = sum(row["charged"] for row in matched.values())
+    return matched, {**figures, "reserved": dollars(micro(figures["reserved"]) - reserved),
+                     "used": dollars(micro(figures["used"]) - charged)}
+
+
+def public_preflight_copy(details, matched):
+    existing = matched.get(details["copy_id"])
+    if existing is None:
+        return details
+    return {**{key: value for key, value in details.items() if key != "pricing"},
+            "reserve": "0", "reused_job_id": existing["id"]}
 
 
 def copy_preflight_values(identifier, payload, prepared, details, stamp, scope):
@@ -481,19 +533,21 @@ def preview_job(request: Request, identifier: int, payload: JobInput):
             values = copy_preflight_values(identifier, payload, prepared, details, account["stamp"], scope)
             status = provider_status(store.config)["openai"]["qualified"]
             cost = details["pricing"]["cost_usd"]
-            token = nonce + api_preflight_token(store, values, figures, nonce)
-            issued_api_preflight(conn, token, issue=True)
-            verification.update({"scope": scope, "planned": [details], "maximum_sends": 1,
-                                 "cost_estimate": cost,
+            matched, seal_budget = assistance_reservations(conn, payload, [(identifier, prepared)], account["stamp"], figures)
+            sends = 0 if matched else 1
+            token = nonce + api_preflight_token(store, values, seal_budget, nonce)
+            issued_api_preflight(conn, token, issue=True, reused_jobs=matched.values())
+            verification.update({"scope": scope, "planned": [public_preflight_copy(details, matched)], "maximum_sends": sends,
+                                 "cost_estimate": cost if sends else "0",
                                  "preview_token": token,
                                  "send_blocker": api_preflight_blocker(status, payload, account, figures,
-                                                                      micro(payload.estimate), [cost],
+                                                                      sends * micro(payload.estimate), [cost] if sends else [],
                                                                       requires_vision=bool(details.get("visual_evidence")),
                                                                       qualification=details.get("qualification"))})
         elif payload.kind == "verify":
             verification["preview_token"] = verification_token(identifier, payload, prepared, account["stamp"])
         return {"kind": payload.kind, "provider": payload.provider, "model": payload.model, "pages": len(prepared["images"]),
-                "payload": prepared["payload"], "criteria": prepared["criterion_ids"], "estimate": payload.estimate,
+                "payload": prepared["payload"], "criteria": prepared["criterion_ids"], "estimate": "0" if verification.get("maximum_sends") == 0 else payload.estimate,
                 "budget": figures, "tasks": 1, "account": account,
                 "data_categories": data_categories(payload.kind, bool(prepared["payload"].get("visual_evidence"))), **verification}
 
@@ -545,6 +599,7 @@ def copy_job(request: Request, identifier: int, payload: JobInput, key: Mutation
         copy = get_copy(conn, identifier)
         require_version(copy, payload.version)
         manifest = {"identity": identity}
+        matched = {}
         if api_selected:
             token = payload.preview_token
             stamp = account_stamp(identity)
@@ -559,9 +614,10 @@ def copy_job(request: Request, identifier: int, payload: JobInput, key: Mutation
                 raise HTTPException(409, "Le modèle n’est pas qualifié pour recevoir des extraits d’image.")
             values = copy_preflight_values(identifier, payload, entry, details, stamp, scope)
             nonce = token[:32]
-            if not hmac.compare_digest(api_preflight_token(store, values, budget(conn), nonce), token[32:]):
+            matched, seal_budget = assistance_reservations(conn, payload, [(identifier, entry)], stamp, budget(conn))
+            if not hmac.compare_digest(api_preflight_token(store, values, seal_budget, nonce), token[32:]):
                 raise HTTPException(409, "Le périmètre ou le plafond a changé. Préparez un nouvel aperçu.")
-            issued_api_preflight(conn, token)
+            issued_api_preflight(conn, token, reused_jobs=matched.values())
             manifest.update(single_send=True, preview_nonce=nonce, pricing=details["pricing"])
         else:
             entry = plan(store, conn, identifier, source=payload.model_dump())
@@ -570,8 +626,11 @@ def copy_job(request: Request, identifier: int, payload: JobInput, key: Mutation
             if (payload.account_stamp != stamp or
                     payload.preview_token != verification_token(identifier, payload, entry, stamp)):
                 raise HTTPException(409, "Préparez et confirmez l’aperçu du périmètre et du compte sélectionnés.")
-        job = enqueue(conn, payload.kind, identifier, {**manifest, "plan": entry},
-                      payload.provider, payload.model, payload.estimate)
+        if identifier in matched:
+            job = job_public(matched[identifier])
+        else:
+            job = enqueue(conn, payload.kind, identifier, {**manifest, "plan": entry},
+                          payload.provider, payload.model, payload.estimate)
         mutation.record(conn, job["id"])
         if explicit != mutation:
             explicit.record(conn, job["id"])
@@ -635,7 +694,9 @@ def batch_preview(request: Request, identifier: int, payload: BatchJob):
         account = preview_account(store, payload.provider)
         api_selected = payload.provider == "openai"
         figures = budget(conn)
-        estimate = micro(payload.estimate) * len(jobs)
+        matched, seal_budget = assistance_reservations(conn, payload, jobs, account["stamp"], figures)
+        sends = len(jobs) - len(matched)
+        estimate = micro(payload.estimate) * sends
         result = {"tasks": len(jobs), "pages": sum(len(entry["images"]) for _, entry in jobs),
                   "criteria": sum(len(entry["criterion_ids"]) for _, entry in jobs), "provider": payload.provider,
                   "model": payload.model, "estimate": dollars(estimate), "budget": figures,
@@ -644,7 +705,7 @@ def batch_preview(request: Request, identifier: int, payload: BatchJob):
         if payload.kind == "verify" or api_selected:
             nonce = uuid4().hex
             qualified = provider_status(store.config)[payload.provider]["qualified"]
-            costs = [item["pricing"]["cost_usd"] for item in planned] if api_selected else []
+            costs = [item["pricing"]["cost_usd"] for item in planned if item["copy_id"] not in matched] if api_selected else []
             blocker = ("Le lot d’essai autorise seulement les deux imprimés individuels."
                        if payload.provider == "chatgpt" and plan_trial.configuration(conn)
                        else api_preflight_blocker(qualified, payload, account, figures, estimate, costs,
@@ -655,17 +716,17 @@ def batch_preview(request: Request, identifier: int, payload: BatchJob):
             selected = dump([item.copy_id for item in payload.entries])
             unselected = all_rows(conn, """SELECT id AS copy_id FROM submission WHERE assessment_id=?
                            AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY id""", (identifier, selected))
-            result.update({"planned": planned, "excluded": excluded + [
+            result.update({"planned": [public_preflight_copy(item, matched) for item in planned], "excluded": excluded + [
                 {**item, "reason": "Copie non sélectionnée."} for item in unselected],
-                "maximum_sends": len(jobs), "preview_nonce": nonce,
+                "maximum_sends": sends, "preview_nonce": nonce,
                 "preview_token": batch_token(store, identifier, payload, account["stamp"], jobs, planned, excluded, nonce,
-                                             figures, scope),
+                                             seal_budget, scope),
                 "send_blocker": blocker})
             if scope:
-                issued_api_preflight(conn, result["preview_token"], issue=True)
+                issued_api_preflight(conn, result["preview_token"], issue=True, reused_jobs=matched.values())
                 result["scope"] = scope
                 result["cost_estimate"] = (dollars(sum(micro(cost) for cost in costs))
-                                           if costs and None not in costs else None)
+                                           if jobs and None not in costs else None)
         return result
 
 
@@ -696,19 +757,27 @@ def batch_enqueue(request: Request, identifier: int, payload: BatchJob, key: Mut
             raise HTTPException(409, "Qualifiez ce modèle pour le traitement choisi.")
         if any(item.get("visual_evidence") for item in planned) and "read" not in qualified:
             raise HTTPException(409, "Le modèle n’est pas qualifié pour recevoir des extraits d’image.")
+        matched = {}
         if guarded:
+            matched, seal_budget = assistance_reservations(conn, payload, plans, account_stamp(identity), budget(conn))
             scope = api_scope(conn, get_assessment(conn, identifier)) if api_selected else None
             expected = batch_token(store, identifier, payload, account_stamp(identity), plans, planned, excluded,
-                                   payload.preview_nonce, budget(conn), scope)
+                                   payload.preview_nonce, seal_budget, scope)
             if not plans or not hmac.compare_digest(payload.preview_token, expected):
                 raise HTTPException(409, "Le périmètre ou le plafond a changé. Préparez un nouvel aperçu.")
             if api_selected:
-                issued_api_preflight(conn, payload.preview_token)
+                issued_api_preflight(conn, payload.preview_token, reused_jobs=matched.values())
         sealed = {"single_send": True, "batch_preview": payload.preview_nonce} if guarded else {}
         pricing = {item["copy_id"]: item["pricing"] for item in planned} if api_selected else {}
-        jobs = [enqueue(conn, payload.kind, copy_id, {"identity": identity, "plan": entry, **sealed,
-                                                      **({"pricing": pricing[copy_id]} if api_selected else {})},
-                        payload.provider, payload.model, payload.estimate) for copy_id, entry in plans]
+        jobs = []
+        for copy_id, entry in plans:
+            if copy_id in matched:
+                jobs.append(job_public(matched[copy_id]))
+            else:
+                manifest = {"identity": identity, "plan": entry, **sealed}
+                if api_selected:
+                    manifest["pricing"] = pricing[copy_id]
+                jobs.append(enqueue(conn, payload.kind, copy_id, manifest, payload.provider, payload.model, payload.estimate))
         record_batch(conn, mutation, jobs)
         if explicit != mutation:
             record_batch(conn, explicit, jobs)

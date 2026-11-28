@@ -1,0 +1,64 @@
+name: Atelier
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+
+      - name: Vérifier le commit à tester
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - name: Installer les outils du poste
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age bubblewrap fonts-dejavu-core iproute2 libseccomp2 poppler-utils python3.12-venv tesseract-ocr tesseract-ocr-fra util-linux
+          /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          /usr/bin/google-chrome --version
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/uv-tool"
+          "$RUNNER_TEMP/uv-tool/bin/pip" install --disable-pip-version-check --index-url https://pypi.org/simple uv==0.9.3
+
+      - name: Installer les dépendances verrouillées
+        run: |
+          uv_bin="$RUNNER_TEMP/uv-tool/bin/uv"
+          "$uv_bin" --no-config sync --locked --python /usr/bin/python3 --default-index https://pypi.org/simple
+          npm --prefix frontend ci --no-audit --no-fund
+
+      - name: Compiler et tester sur la boucle locale
+        run: |
+          test_home=$(mktemp -d "$RUNNER_TEMP/atelier-home.XXXXXX")
+          sudo unshare --net -- /bin/bash -eu -c '
+            /usr/sbin/ip link set lo up
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups /usr/bin/env -i \
+              HOME="$3" PATH="$4" LANG=C.UTF-8 CI=true ATELIER_DATA="$3/donnees-fictives" \
+              PYTHONPATH="$PWD/backend" /bin/bash -eu -o pipefail -s
+          ' ci "$(id -u)" "$(id -g)" "$test_home" "$PATH" <<'CHECKS'
+          npm --prefix frontend run build
+          .venv/bin/python -m atelier.frontend_build check
+          ./atelier test -q --tb=short
+          .venv/bin/python -m pytest -q circuit --tb=short
+          .venv/bin/python -m pytest -q procedure --tb=short
+          node --test circuit/test_notation_unitaire.cjs
+          npm --prefix frontend run lint
+          node frontend/tests/poste-production.cjs
+          CHECKS

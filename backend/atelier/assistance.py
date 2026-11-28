@@ -9,13 +9,14 @@ from fastapi import HTTPException
 from PIL import Image, ImageDraw, ImageFont
 
 from .copies import annotation_matches, current, invalidate, persist
-from .documents import masked_page
+from .documents import limits as document_limits, masked_page
 from .feedback import PROTECTED_CONTEXT, review_warnings, validate_drafts
 from .grading import (absence_checkable, anchored_criteria, assembled_proof, blocked, check_proposal, decimal,
                       dependent, linked_evidence, reference_blocked, region_criteria, valid_box)
 from .pap import SPELLING_RULE
 from .provider_payload import StructuredGrading, contract_versions
-from .providers import MAX_IMAGES, ProviderError, infer, record_qualification
+from .providers import (MAX_IMAGES, ProviderError, attach_images, image_preparation_key, infer, inference_envelope,
+                        record_qualification, request_fingerprint)
 from .question_references import required_questions
 from .reading_policy import capture_origins, fingerprints as reading_fingerprints
 from .rubric_coherence import numeric_equality_holds
@@ -562,19 +563,53 @@ def overlaps_box(a, b):
     return left < right and top < bottom
 
 
-def run_inference(store, job, entry, before_send):
-    request = load(job["payload"])
-    limited = bool(request.get("plan_trial"))
+def require_source_digest(expected, observed):
+    if observed != expected:
+        raise HTTPException(409, "Les octets de la page préparée ne correspondent plus à l’empreinte autorisée.")
+
+
+def prepared_images(store, entry, *, verify_sources):
     images = []
     for image in entry["images"]:
         source = (store.blobs / image["digest"]).read_bytes()
-        if (limited or "reading_fingerprints" in entry or "crop" in image) and hashlib.sha256(source).hexdigest() != image["digest"]:
-            raise HTTPException(409, "Les octets de la page préparée ne correspondent plus à l’empreinte autorisée.")
+        if verify_sources or "reading_fingerprints" in entry or "crop" in image:
+            require_source_digest(image["digest"], hashlib.sha256(source).hexdigest())
         if "crop" in image:
             images.append(masked_page(source, image["boxes"], crop=image["crop"]))
         else:
             images.append(masked_page(source, image["boxes"]))
+    return images
+
+
+def preflight_request_fingerprint(store, model, kind, entry):
+    images = entry["images"]
+    envelope = inference_envelope("openai", model, kind, entry["payload"], len(images))
+    if not images:
+        return request_fingerprint(envelope)
+
+    # Called in the preflight's write transaction. Keep only SHA-256 pairs in this Store.
+    cache = store.preflight_fingerprints
+    key = image_preparation_key(envelope, images, document_limits())
+    if key in cache:
+        for digest in {image["digest"] for image in images}:
+            with (store.blobs / digest).open("rb") as source:
+                require_source_digest(digest, hashlib.file_digest(source, "sha256").hexdigest())
+        return cache[key]
+    rendered = prepared_images(store, entry, verify_sources=True)
+    authorized = request_fingerprint(attach_images(envelope, rendered))
+    if len(cache) >= 128:
+        del cache[next(iter(cache))]
+    cache[key] = authorized
+    return authorized
+
+
+def run_inference(store, job, entry, before_send):
+    request = load(job["payload"])
+    limited = bool(request.get("plan_trial"))
+    images = prepared_images(store, entry, verify_sources=limited or "request_sha256" in entry)
     options = {"expected_identity": request["identity"]}
+    if "request_sha256" in entry:
+        options["expected_request"] = entry["request_sha256"]
     if limited or request.get("single_send"):
         options["before_request"] = before_send
     elif not before_send():

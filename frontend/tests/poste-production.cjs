@@ -26,7 +26,10 @@ os.environ['ATELIER_PORT'] = str(port)
 os.environ['ATELIER_PURGE_REGISTRY'] = sys.argv[1] + '/registre'
 providers._secret_service_available = lambda: False
 
+responses_sent = 0
+
 def simulated(request):
+    global responses_sent
     assert request.url.host == 'api.openai.com'
     if request.method == 'GET' and request.url.path.endswith('/models'):
         return httpx.Response(200, json={'data': [{'id': 'gpt-6-astra'}]})
@@ -37,11 +40,18 @@ def simulated(request):
     result = {'criteres': [{'id': c['id'], 'unites': c['max_unites'], 'statut': 'valide',
                             'preuve': 'La réponse x = 2 est visible.', 'page_pdf': context['page_numbers'][0]}
                            for q in context['questions'] for c in q['criteres']]}
+    responses_sent += 1
+    usage = {'input_tokens': 100, 'output_tokens': 20, 'total_tokens': 120}
+    if responses_sent == 4:  # Première copie du lot : écritures aux deux durées.
+        usage.update(input_tokens=12000, output_tokens=400, total_tokens=12400,
+                     input_tokens_details={'cached_tokens': 4000, 'cache_write_tokens': 7000,
+                                           'cache_write_tokens_details': {'ttl_30m_tokens': 3000, 'ttl_12h_tokens': 4000}})
+    elif responses_sent != 5:  # Dernière copie du lot : décomposition absente.
+        usage['input_tokens_details'] = {'cached_tokens': 0, 'cache_write_tokens': 0}
     return httpx.Response(200, headers={'x-request-id': 'recette-circuit'}, json={
         'id': 'resp_recette_circuit', 'model': 'gpt-6-astra', 'status': 'completed', 'service_tier': 'default',
         'output': [{'type': 'message', 'content': [{'type': 'output_text', 'text': json.dumps(result)}]}],
-        'usage': {'input_tokens': 100, 'output_tokens': 20, 'total_tokens': 120,
-                  'input_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0}},
+        'usage': usage,
     })
 
 providers._http_client = lambda: httpx.Client(transport=httpx.MockTransport(simulated))
@@ -182,6 +192,21 @@ async function verifier(page, origine) {
   await qualification.getByRole('button', { name: 'Préparer l’essai fictif' }).click();
   await qualification.getByRole('button', { name: 'Lancer l’essai fictif' }).click();
   await qualification.getByText('Terminé', { exact: true }).waitFor();
+  const suivi = qualification.locator('[data-circuit-verification-job]');
+  const etatEssai = await api(evaluation + '/circuit/verification-qualification');
+  const montantLocal = valeur => valeur.replace('.', ',') + ' USD';
+  const estimation = etatEssai.job.receipt.cost_estimate;
+  assert.equal(typeof estimation, 'string', 'Le reçu doit contenir le devis scellé.');
+  await suivi.getByText('Estimation avant envoi · ' + montantLocal(estimation), { exact: true }).waitFor();
+  await suivi.getByText('Somme réservée · 0,5 USD', { exact: true }).waitFor();
+  await suivi.getByText('Coût calculé sur usage · 0,002 USD', { exact: true }).waitFor();
+  await suivi.getByText('Facturation fournisseur · non vérifiée', { exact: true }).waitFor();
+  await suivi.locator('summary').click();
+  await suivi.getByText('Jetons lus en cache · 0', { exact: true }).waitFor();
+  await suivi.getByText('Jetons écrits en cache · 0', { exact: true }).waitFor();
+  assert.equal(etatEssai.budget.used, '0.002');
+  assert.equal(etatEssai.budget.reserved, '0');
+  await suivi.locator('summary').click();
   const defaut = (await api('/providers')).openai.default_models.verify;
   await envoyer('/providers/openai/default-model', { model: modele, capability: 'verify', version: defaut.version }, 'PUT');
   const retour = origine + cheminCopie + '?etat=toutes';
@@ -291,6 +316,23 @@ async function verifier(page, origine) {
   await lot.getByRole('link', { name: 'Reprendre la file de correction' }).click();
   await page.waitForURL(fileAttente);
   console.log(JSON.stringify({ parcours: 'lot sur une page', copies: codesLot, confirmations: confirmations.slice(2), fileConservee: 'attente_ia' }));
+  for (const [index, copie] of codesLot.entries()) {
+    await page.goto(`${origine}/#/evaluations/${identifier}/circuit?copie=${copie}`);
+    const recu = panneau(`Vérification IA · copie ${copie}`).locator('[data-circuit-verification-job]');
+    await recu.getByText('Terminé', { exact: true }).waitFor();
+    await recu.locator('summary').click();
+    if (index === 0) {
+      await recu.getByText('Coût calculé sur usage · 0,1715 USD', { exact: true }).waitFor();
+      await recu.getByText('Jetons lus en cache · 4000', { exact: true }).waitFor();
+      await recu.getByText('Jetons écrits en cache · 7000', { exact: true }).waitFor();
+      await recu.getByText('Dont écritures à 30 min · 3000', { exact: true }).waitFor();
+      await recu.getByText('Dont écritures à 12 h · 4000', { exact: true }).waitFor();
+    } else {
+      await recu.getByText('Coût calculé sur usage · indisponible', { exact: true }).waitFor();
+      assert.equal(await recu.getByText(/Jetons (lus|écrits) en cache/).count(), 0);
+      assert.equal(await recu.getByText(/Le service n’a pas confirmé le résultat/).count(), 0);
+    }
+  }
 }
 
 async function main() {

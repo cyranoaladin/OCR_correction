@@ -1,3 +1,4 @@
+import { CacheUsage, CostBreakdown, type ReceiptAmounts, type TokenUsage } from './provider-receipt.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { ButtonLink, Feedback, Loading, Section, Tag, useAction, useResource } from './ui.tsx';
@@ -6,13 +7,13 @@ type Compte = { configured: boolean; label: string; project: string | null; stam
 type Budget = {
   limit: string; used: string; reserved: string; remaining: string; unknown: string; version: number; unknown_attempts: number;
 };
-type Recu = {
+type Recu = ReceiptAmounts & {
   request_id?: string | null; response_id?: string | null; status?: string; model?: string;
-  consumption?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } | null;
+  consumption?: TokenUsage | null;
 };
 type Tache = {
-  id: number; model: string; state: string; estimate: string; calculated_cost_usd: string | null;
-  consumption_unknown: boolean; error: string | null; receipt: Recu | null; deposit_pending: boolean;
+  id: number; model: string; state: string; estimate: string; cost_estimate?: string | null; calculated_cost_usd: string | null;
+  consumption_unknown: boolean; late_response?: boolean; error: string | null; receipt: Recu | null; deposit_pending: boolean;
   can_cancel: boolean; restored_provider_hold: boolean; resultat_ecarte: boolean;
 };
 type Statut = {
@@ -76,23 +77,30 @@ function BudgetActuel({ budget }: { budget: Budget }) {
 function TacheCircuit({ job, poste, copie, file, deposer, annuler, occupe }: {
   job: Tache; poste: string; copie?: string; file?: string; deposer: () => void; annuler: () => void; occupe: boolean;
 }) {
-  const inconnue = job.state === 'outcome_unknown' || job.consumption_unknown;
+  const interrompue = job.state === 'outcome_unknown';
+  const tardive = interrompue && job.late_response === true;
+  const inconnue = interrompue && !tardive;
   const recu = job.receipt;
   const controle = retourPoste(poste, file, copie);
   return <div className="form-stack" aria-label="Suivi de la vérification" data-circuit-verification-job>
-    <div className="row"><Tag tone={inconnue ? 'warn' : undefined}>{etats[job.state] ?? 'État à vérifier'}</Tag>
+    <div className="row"><Tag tone={inconnue ? 'warn' : undefined}>{tardive ? 'Réponse tardive reçue' : etats[job.state] ?? 'État à vérifier'}</Tag>
       <strong>Vérification avec {job.model}</strong></div>
     {job.resultat_ecarte ? <p>La vérification a été écartée. Vous pouvez préparer une nouvelle vérification.</p>
       : job.deposit_pending ? <p>La réponse est prête à être enregistrée sur ce poste.</p>
+      : tardive ? <p>La réponse tardive a été conservée sans application.</p>
       : inconnue && <p className="hint">Le service n’a pas confirmé le résultat. Consultez le budget et le reçu avant un nouvel envoi.</p>}
     {job.restored_provider_hold && <p className="hint">Annulez l’ancien envoi en attente avant de préparer un nouvel aperçu.</p>}
-    <Feedback error={job.error || undefined}/>
-    <p>Montant prévu {dollars(job.estimate)} · coût de l’envoi {dollars(job.calculated_cost_usd)}</p>
+    {!tardive && <Feedback error={job.error || undefined}/>}
+    <CostBreakdown amounts={{...recu, cost_estimate: recu?.cost_estimate ?? job.cost_estimate,
+      local_reserved_estimate: recu?.local_reserved_estimate ?? job.estimate,
+      calculated_cost_usd: recu?.calculated_cost_usd ?? job.calculated_cost_usd}}/>
     <details className="details-block"><summary>Détails techniques</summary>
       <p>Identifiant local <code>{job.id}</code></p>
+      {tardive && <p>État à l’interruption · {etats[job.state]}{job.error && ` · ${job.error}`}</p>}
       {recu?.request_id && <p>Requête <code>{recu.request_id}</code></p>}
       {recu?.response_id && <p>Réponse <code>{recu.response_id}</code></p>}
       {recu?.status && <p>Statut du reçu {etats[recu.status] ?? recu.status}</p>}
+      <CacheUsage usage={recu?.consumption}/>
       {recu?.consumption && <p>Jetons rapportés · entrée {recu.consumption.input_tokens ?? '—'} · sortie {recu.consumption.output_tokens ?? '—'} · total {recu.consumption.total_tokens ?? '—'}</p>}
     </details>
     <div className="row">

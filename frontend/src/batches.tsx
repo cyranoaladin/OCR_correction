@@ -14,7 +14,7 @@ export type PreflightScope = {
 export type PreflightCopy = {
   copy_id: number; condition_version: number; variant: string; criteria: string[];
   copy_version?: number; reference_version?: number; page_ids?: string[]; region_ids?: string[];
-  operation?: string; reserve?: string;
+  operation?: string; reserve?: string; reused_job_id?: number;
   visual_evidence?: { region_id: string; page_id: string; image_index: number }[];
   visual_review_criteria?: string[];
   reference_review_criteria?: string[];
@@ -65,14 +65,16 @@ export function PreflightDetails({ scope, copies }: { scope?: PreflightScope; co
           `image ${evidence.image_index}, région ${evidence.region_id}, page ${evidence.page_id}`).join(' · ')}</div>}
         {!!item.visual_review_criteria?.length && <div>Critères visuels en attente de masquage · {item.visual_review_criteria.join(', ')}</div>}
         {!!item.reference_review_criteria?.length && <div>Critères en attente d’arbitrage des références · {item.reference_review_criteria.join(', ')}</div>}
-        {item.operation && <div>{prerequisites[item.operation]} · {item.reserve} USD réservés</div>}
+        {item.operation && <div>{prerequisites[item.operation]} · {item.reused_job_id
+          ? `Analyse déjà confirmée n° ${item.reused_job_id} · montant supplémentaire prévu 0 USD`
+          : `Montant prévu sur le budget · ${item.reserve} USD`}</div>}
         {item.pricing?.cost_usd && <div>Estimation tarifaire · {item.pricing.cost_usd} USD</div>}
         {!!item.criteria.length && <div>Critères · {item.criteria.join(', ')}</div>}</li>)}</ul>}
   </>;
 }
 
 export function PreflightTariff({ estimate, copies }: { estimate?: string | null; copies?: PreflightCopy[] }) {
-  const pricing = copies?.[0]?.pricing;
+  const pricing = copies?.find(item => item.pricing)?.pricing;
   if (!pricing) return null;
   const reason = copies?.find(item => item.pricing?.unavailable_reason)?.pricing?.unavailable_reason;
   return <p>{estimate === null ? `Estimation tarifaire indisponible. ${reason ?? ''}` :
@@ -174,7 +176,7 @@ export function BatchAssist({ data, mode }: { data: AssessmentData; mode: 'lectu
             throw error;
           }
         }
-      }, preview ? `${preview.tasks} ${preview.tasks === 1 ? 'analyse en attente' : 'analyses en attente'}.` : 'Aperçu prêt à relire.');
+      }, preview ? `Suivi disponible pour ${preview.tasks} ${preview.tasks === 1 ? 'analyse' : 'analyses'}.` : 'Aperçu prêt à relire.');
     }}>
       {mode === 'correction' && <label>Analyse<select aria-label="Type d’analyse" value={kind} onChange={e => {
         setKind(e.target.value as JobKind); setModel(undefined); setReview(undefined);
@@ -228,7 +230,7 @@ export function BatchAssist({ data, mode }: { data: AssessmentData; mode: 'lectu
         </div></div>}
         <div className="row">
           <button type="submit" className="primary" disabled={!model || !entries.length || entries.length > 100 || action.loading ||
-            (kind === 'verify' && (!question || !reason)) || Boolean(preview && (!preview.tasks || preview.send_blocker))}><Sparkles size={16}/>{preview ? 'Lancer le lot' : 'Estimer le lot'}</button>
+            (kind === 'verify' && (!question || !reason)) || Boolean(preview && (!preview.tasks || preview.send_blocker))}><Sparkles size={16}/>{preview ? preview.tasks > 0 && preview.maximum_sends === 0 ? 'Reprendre le suivi' : 'Lancer le lot' : 'Estimer le lot'}</button>
           {preview && <button type="button" onClick={() => setReview(undefined)}>Fermer l’aperçu</button>}
           <ButtonLink to="/parametres/taches">Consulter les traitements</ButtonLink>
         </div>

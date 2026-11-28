@@ -334,7 +334,7 @@ function AiPanel({ copy, kind, question, version, persist, refresh, structured =
           if (error instanceof ApiError && error.status === 409) setPreview(undefined);
           throw error;
         }
-      }, preview ? 'Traitement ajouté à la file.' : 'Aperçu préparé. Vérifiez les données avant l’envoi.');
+      }, preview ? 'Suivi du traitement disponible.' : 'Aperçu préparé. Vérifiez les données avant l’envoi.');
     }}>
       <p className="hint">{kind === 'read' ? 'Les pages JPEG masquées sont envoyées pour transcription.' : 'Les lectures validées et les références du barème sont transmises pour cette analyse.'} Le choix de connexion reste explicite.</p>
       <div className="fields">
@@ -348,7 +348,7 @@ function AiPanel({ copy, kind, question, version, persist, refresh, structured =
       })}>Catalogue</button><button className="primary" disabled={action.loading || !info?.configured ||
         Boolean(preview?.send_blocker) ||
         !certified || (verify && (!currentDraft || !!currentDraft.blocker))}>
-        <Sparkles size={15}/> {preview ? verify ? 'Confirmer et envoyer la seconde analyse' : kind === 'read'
+        <Sparkles size={15}/> {preview ? preview.maximum_sends === 0 ? 'Reprendre le suivi' : verify ? 'Confirmer et envoyer la seconde analyse' : kind === 'read'
           ? 'Lancer la lecture' : 'Lancer la correction' : 'Prévisualiser l’envoi'}</button></div>
       {preview && <details className="proposal" open>
         <summary>{preview.tasks} {preview.tasks < 2 ? 'analyse' : 'analyses'} · {preview.pages} {preview.pages < 2 ? 'image' : 'images'} · montant prévu {formatScore(preview.estimate)} USD</summary>

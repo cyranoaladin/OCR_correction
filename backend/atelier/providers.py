@@ -271,15 +271,25 @@ def _retry_after(headers):
 def _usage(data):
     if not isinstance(data, dict):
         return None
-    usage = {key: data[key] for key in ("input_tokens", "output_tokens", "total_tokens")
-             if type(data.get(key)) is int and data[key] >= 0}
-    for category, names in (("input_tokens_details", ("cached_tokens", "cache_write_tokens")),
-                            ("output_tokens_details", ("reasoning_tokens",))):
-        values = data.get(category)
-        if isinstance(values, dict):
-            details = {name: values[name] for name in names if type(values.get(name)) is int and values[name] >= 0}
-            if details:
-                usage[category] = details
+    def counters(source, names):
+        # Null marks a malformed reported field; never store its untrusted contents.
+        return {name: source[name] if type(source[name]) is int and source[name] >= 0 else None
+                for name in names if name in source}
+
+    usage = counters(data, ("input_tokens", "output_tokens", "total_tokens"))
+    for name in ("input_tokens", "output_tokens"):
+        if usage.get(name) is None:
+            usage.pop(name, None)  # Qualification requires both valid primary counters.
+    for key, names in (("input_tokens_details", ("cached_tokens", "cache_write_tokens")),
+                       ("output_tokens_details", ("reasoning_tokens",))):
+        if key in data:
+            usage[key] = counters(data[key], names) if isinstance(data[key], dict) else None
+    inputs = data.get("input_tokens_details")
+    if isinstance(inputs, dict) and "cache_write_tokens_details" in inputs:
+        split = inputs["cache_write_tokens_details"]
+        usage["input_tokens_details"]["cache_write_tokens_details"] = (
+            counters(split, ("ttl_30m_tokens", "ttl_12h_tokens")) if isinstance(split, dict) else None
+        )
     return usage or None
 
 
@@ -423,19 +433,19 @@ def provider_models(config_dir: Path, provider: str) -> list[str]:
     return list(dict.fromkeys(models))
 
 
-def _inference_body(provider, model, kind, payload, images):
+def inference_envelope(provider, model, kind, payload, image_count):
     if not _valid_model(model):
         raise ProviderError("invalid_input", "Choisissez un identifiant de modèle valide.")
     validate_payload(kind, payload)
-    if kind == CIRCUIT_VERIFY and (provider != "openai" or not images):
+    if kind == CIRCUIT_VERIFY and (provider != "openai" or not image_count):
         raise ProviderError("invalid_input", "La vérification du circuit exige le projet API et des images masquées.")
     if structured_grade(kind, payload) and provider != "openai":
         raise ProviderError("invalid_input", "Le barème JSON actif exige la connexion OpenAI API qualifiée pour ce contrat.")
-    if kind == "read" and not images:
+    if kind == "read" and not image_count:
         raise ProviderError("invalid_input", "La lecture visuelle nécessite une image.")
-    if kind in {"feedback", "student_summary"} and (provider != "openai" or images):
+    if kind in {"feedback", "student_summary"} and (provider != "openai" or image_count):
         raise ProviderError("invalid_input", "Les brouillons pédagogiques utilisent un contexte textuel et la clé de projet API.")
-    if len(images) > MAX_IMAGES or sum(map(len, images)) > MAX_IMAGE_BYTES:
+    if image_count > MAX_IMAGES:
         raise ProviderError("invalid_input", "Les images dépassent les limites d'un appel.")
     try:
         context = json.dumps(payload, ensure_ascii=False, allow_nan=False)
@@ -445,12 +455,7 @@ def _inference_body(provider, model, kind, payload, images):
         raise ProviderError("invalid_input", "Le contexte textuel dépasse les limites d'un appel.")
     prompt, output_format = prompt_and_format(kind, structured=structured_grade(kind, payload))
     content = [{"type": "input_text", "text": context}]
-    for image in images:
-        if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
-            raise ProviderError("invalid_input", "Utilisez une image JPEG préparée localement.")
-        encoded = base64.b64encode(image).decode("ascii")
-        content.append({"type": "input_image", "detail": "high",
-                        "image_url": "data:image/jpeg;base64," + encoded})
+    content.extend({"type": "input_image", "detail": "high"} for _ in range(image_count))
     body = {"model": model, "instructions": prompt, "store": False,
             "input": [{"role": "user", "content": content}], "text": {"format": output_format}}
     if provider == "chatgpt":
@@ -459,6 +464,20 @@ def _inference_body(provider, model, kind, payload, images):
         body["max_output_tokens"] = API_MAX_OUTPUT_TOKENS
         body["service_tier"] = "default"
     return body
+
+
+def attach_images(body, images):
+    if sum(map(len, images)) > MAX_IMAGE_BYTES:
+        raise ProviderError("invalid_input", "Les images dépassent les limites d'un appel.")
+    for item, image in zip(body["input"][0]["content"][1:], images, strict=True):
+        if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
+            raise ProviderError("invalid_input", "Utilisez une image JPEG préparée localement.")
+        item["image_url"] = "data:image/jpeg;base64," + base64.b64encode(image).decode("ascii")
+    return body
+
+
+def _inference_body(provider, model, kind, payload, images):
+    return attach_images(inference_envelope(provider, model, kind, payload, len(images)), images)
 
 
 def _valid_model(model):
@@ -523,8 +542,16 @@ def _parse_inference(data, kind, *, structured=False):
             "terminal_status": status, "schema_validated": True}
 
 
+def request_fingerprint(body):
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def image_preparation_key(envelope, images, document_limits):
+    return request_fingerprint([envelope, images, document_limits, MAX_IMAGES, MAX_IMAGE_BYTES])
+
+
 def infer(config_dir: Path, provider: str, model: str, kind: str, payload: dict,
-          images: list[bytes], *, expected_identity=None, before_request=None) -> dict | None:
+          images: list[bytes], *, expected_identity=None, before_request=None, expected_request=None) -> dict | None:
     provider = _provider_name(provider)
     body = _inference_body(provider, model, kind, payload, images)
     structured = structured_grade(kind, payload)
@@ -533,7 +560,9 @@ def infer(config_dir: Path, provider: str, model: str, kind: str, payload: dict,
     request_id = status_code = None
     observed, deltas = {}, []
     parameters = {key: body[key] for key in ("store", "stream", "max_output_tokens", "service_tier") if key in body}
-    request_hash = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    request_hash = request_fingerprint(body)
+    if expected_request is not None and request_hash != expected_request:
+        raise ProviderError("invalid_input", "La requête a changé depuis le prévol. Préparez un nouvel aperçu.")
     try:
         with _http_client() as client:
             if before_request is not None and not before_request():

@@ -100,7 +100,8 @@ def record_provider_attempt(conn, job, result=None, *, error=None, application=N
     safe_tokens = _usage(result.get("usage") if error is None else error.usage)
     entry = load(job["payload"])
     tier = identifier(result.get("service_tier"))
-    calculated = api_cost(entry.get("pricing"), safe_tokens, reported_model=result.get("model"), service_tier=tier)
+    pricing = entry.get("pricing") or {}
+    calculated = api_cost(pricing, safe_tokens, reported_model=result.get("model"), service_tier=tier)
     if application:
         business = "validée" if application.get("applied") else "obsolète avant application"
     if (result.get("qualification") or result.get("pedagogical_validated") is True) and business == "non appliquée":
@@ -113,6 +114,7 @@ def record_provider_attempt(conn, job, result=None, *, error=None, application=N
                "status": error.code if error else result.get("terminal_status", "non attesté"),
                "schema_validation": "validée" if result.get("schema_validated") else "non aboutie",
                "business_validation": business, "consumption": safe_tokens or None,
+               "cost_estimate": pricing.get("cost_usd"), "pricing_version": pricing.get("pricing_version"),
                "local_reserved_estimate": dollars(job["estimate"]), "billed_cost": None, "account_balance": None,
                "service_tier": tier, "calculated_cost_usd": calculated, "late": late,
                "sent": bool(late or job["sent"]),
@@ -191,8 +193,10 @@ def process_import(store, job, entry):
                 transition(conn, identifier, "paused", result=load(active["result"]) if active["result"] else None)
 
 
-def acknowledge_control(conn, identifier, *, before_send_only=False):
-    active = one(conn, "SELECT state,sent,result,kind FROM job WHERE id=?", (identifier,))
+def acknowledge_control(conn, identifier, *, before_send_only=False, preparing_attempt=None):
+    active = one(conn, "SELECT state,sent,result,kind,attempt FROM job WHERE id=?", (identifier,))
+    if preparing_attempt is not None and (active["sent"] or active["attempt"] != preparing_attempt):
+        return True
     if before_send_only and active["sent"]:
         return False
     if active["state"] == "cancelling":
@@ -210,6 +214,8 @@ def process(store, job):
     keeper = threading.Thread(target=heartbeat, args=(store, identifier, stop), daemon=True)
     keeper.start()
     provider_result = None
+    sent_here = False
+    preparing_attempt = job["attempt"] if job["provider"] else None
     circuit_job = job["kind"] in {"circuit_verify_blind", "circuit_verify_qualification"}
 
     def check_pending():
@@ -219,7 +225,7 @@ def process(store, job):
 
     try:
         with store.transaction(write=True) as conn:
-            if acknowledge_control(conn, identifier):
+            if acknowledge_control(conn, identifier, preparing_attempt=preparing_attempt):
                 return
         if job["kind"] == "import":
             process_import(store, job, entry)
@@ -312,6 +318,7 @@ def process(store, job):
                 return store.transaction(write=True)
 
             def before_send():
+                nonlocal sent_here
                 with transaction_envoi() as conn:
                     active = one(conn, "SELECT * FROM job WHERE id=?", (identifier,))
                     if active["state"] != "running" or active["attempt"] != job["attempt"] or active["sent"]:
@@ -326,11 +333,12 @@ def process(store, job):
                     conn.execute("UPDATE job SET sent=1 WHERE id=?", (identifier,))
                     if active["provider"] == "openai":
                         audit(conn, "api_send", identifier, {"attempt": active["attempt"], "model": active["model"]})
+                sent_here = True
                 return True
 
             if summary_kind or not job["kind"].startswith("qualify_"):
                 with transaction_envoi() as conn:
-                    if acknowledge_control(conn, identifier):
+                    if acknowledge_control(conn, identifier, preparing_attempt=preparing_attempt):
                         return
                     if not current_scope(conn):
                         transition(conn, identifier, "failed", error="Les entrées ont changé. Préparez une nouvelle analyse.")
@@ -355,6 +363,8 @@ def process(store, job):
             with transaction_envoi() as conn:
                 active = one(conn, "SELECT * FROM job WHERE id=?", (identifier,))
                 state = active["state"]
+                if active["sent"] and not sent_here:
+                    return
                 if active["attempt"] != job["attempt"] or state not in {"running", "cancelling", "pausing"}:
                     record_late_attempt(conn, active, job, provider_result)
                     return
@@ -391,6 +401,8 @@ def process(store, job):
         with store.transaction(write=True) as conn:
             current_job = one(conn, "SELECT * FROM job WHERE id=?", (identifier,))
             state = current_job["state"]
+            if current_job["sent"] and not sent_here:
+                return
             if current_job["attempt"] != job["attempt"] or state not in {"running", "cancelling", "pausing"}:
                 record_late_attempt(conn, current_job, job, error=error)
                 return
@@ -419,6 +431,8 @@ def process(store, job):
             str(error) if isinstance(error, (BackupError, DocumentError, LocalOCRError)) else "Traitement interrompu. Vérifiez le fichier et l’espace disque.")
         with store.transaction(write=True) as conn:
             active = one(conn, "SELECT * FROM job WHERE id=?", (identifier,))
+            if active["sent"] and not sent_here:
+                return
             if active["attempt"] != job["attempt"] or active["state"] not in {"running", "cancelling", "pausing"}:
                 record_late_attempt(conn, active, job, provider_result)
                 return
