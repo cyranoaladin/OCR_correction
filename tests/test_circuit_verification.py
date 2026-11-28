@@ -722,3 +722,24 @@ def test_reservation_restauree_peut_etre_annulee_avant_un_nouveau_prevol(poste, 
     with store.transaction() as conn:
         assert budget(conn)["reserved"] == "0"
     assert client.post(copy + "/confirm", json=reserve(client, copy)).status_code == 202
+
+
+@pytest.mark.parametrize("attested", [True, False], ids=["terminal", "identifier-only"])
+def test_late_circuit_response_distinguishes_terminal_status_from_an_identifier(poste, monkeypatch, attested):
+    client, store, circuit, _, _ = poste
+    copy = qualifier(poste, monkeypatch)
+    calls = []
+    def interrupted(request):
+        calls.append(request)
+        with store.transaction(write=True) as conn:
+            recover(conn, all_running=True)
+        remote = terminal(proposition()) if attested else {"id": "resp_fictive", "status": "in_progress"}
+        return httpx.Response(200, json=remote)
+    monkeypatch.setattr(providers, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(interrupted)))
+    assert client.post(copy + "/confirm", json=reserve(client, copy)).status_code == 202
+    traiter(store)
+    job = client.get(copy).json()["job"]
+    assert job["state"] == "outcome_unknown" and job["receipt"]["response_id"]
+    assert job["late_response"] is attested
+    assert not job["deposit_pending"] and circuit.etat_verification("C01")["code"] == "attente"
+    assert len(calls) == 1

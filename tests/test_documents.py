@@ -237,3 +237,28 @@ def test_csv_exact_grade_keeps_identifiers_and_neutralizes_only_text(tmp_path):
         assert row["points"] == f"3{decimal}75"
         assert row["note_sur_20"] == f"15{decimal}00"
         assert row["instantane"] == "valid-001"
+
+
+def test_rgb_mask_pipeline_preserves_pixels_and_strips_metadata_without_rgb_conversions(monkeypatch):
+    from atelier import documents
+
+    image = Image.new("RGB", (48, 64), "#3866a0")
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[315] = "Autrice fictive"
+    original = io.BytesIO()
+    image.save(original, "JPEG", quality=85, exif=exif, comment=b"synthetic only")
+    converted = []
+    convert = Image.Image.convert
+    def observed(self, mode=None, *args, **kwargs):
+        if self.mode == mode == "RGB":
+            converted.append(self.size)
+        return convert(self, mode, *args, **kwargs)
+    monkeypatch.setattr(Image.Image, "convert", observed)
+    decoded, rotation = documents._image(original.getvalue(), documents.limits())
+    saved = documents._jpeg(decoded)
+    with Image.open(io.BytesIO(saved)) as sealed:
+        assert sealed.size == (64, 48) and rotation == 90
+        assert sealed.getexif().get(315) is None and "comment" not in sealed.info
+        assert sealed.getpixel((12, 12)) == decoded.getpixel((12, 12))
+    assert converted == []

@@ -109,6 +109,9 @@ def test_late_response_reconciles_once_without_applying(tmp_path, monkeypatch):
             recover(conn, all_running=True)
             final, (receipt,) = stored(conn, identifier)
             assert final['state'] == 'outcome_unknown' and receipt['status'] == 'outcome_unknown'
+            sealed = load(job['payload'])['pricing']
+            assert receipt['cost_estimate'] == sealed['cost_usd']
+            assert receipt['pricing_version'] == sealed['pricing_version']
             assert budget(conn)['used'] == budget(conn)['unknown'] == '0.5'
             with pytest.raises(HTTPException, match='nouvel aperçu'):
                 control(conn, identifier, 'retry')
@@ -199,3 +202,124 @@ def test_concurrent_lots_do_not_both_reserve_all_available_budget(tmp_path):
     with store.transaction() as conn:
         assert budget(conn)['reserved'] == '0.6'
         assert budget(conn)['remaining'] == '0.4'
+
+
+SOL = 'gpt-6.2-sol'
+MIXED_USAGE = {
+    'input_tokens': 12_000, 'output_tokens': 400, 'total_tokens': 12_400,
+    'input_tokens_details': {
+        'cached_tokens': 4_000, 'cache_write_tokens': 7_000,
+        'cache_write_tokens_details': {'ttl_30m_tokens': 3_000, 'ttl_12h_tokens': 4_000},
+    },
+    'output_tokens_details': {'reasoning_tokens': 100},
+}
+
+
+def sol_cost(usage, *, model=SOL, tier='default'):
+    from atelier.api_pricing import api_cost, api_quote
+
+    return api_cost(api_quote(SOL, 'grade', {}), _usage(usage), reported_model=model, service_tier=tier)
+
+
+def test_sealed_quote_and_short_or_long_cache_writes():
+    from atelier.api_pricing import api_cost, api_quote
+
+    quote = api_quote(SOL, 'grade', {})
+    assert quote['pricing_version']
+    assert Decimal(quote['rates_usd_per_million']['cache_write_12h']) == Decimal('5')
+    assert _usage(MIXED_USAGE) == MIXED_USAGE
+    assert Decimal(sol_cost(MIXED_USAGE)) == Decimal('0.033900')
+    # Une ancienne grille ne contient que le tarif 30 minutes scellé.
+    old_quote = {key: value for key, value in quote.items() if key != 'pricing_version'}
+    old_quote['rates_usd_per_million'] = {'input': '2', 'cached_input': '0.10', 'cache_write': '2.50', 'output': '10'}
+    assert api_cost(old_quote, MIXED_USAGE, reported_model=SOL, service_tier='default') is None
+    assert api_cost(old_quote, USAGE, reported_model=SOL, service_tier='default') == '0.000377'
+
+
+@pytest.mark.parametrize('updates', [
+    {'total_tokens': -1}, {'total_tokens': False},
+    {'output_tokens_details': {'reasoning_tokens': -1}},
+    {'output_tokens_details': {'reasoning_tokens': 401}},
+    {'input_tokens_details': {'cached_tokens': 0}}, {'input_tokens_details': {'cache_write_tokens': 0}},
+    {'input_tokens_details': {'cached_tokens': 6_000, 'cache_write_tokens': 7_000}},
+    *[{'input_tokens_details': {**MIXED_USAGE['input_tokens_details'], 'cache_write_tokens_details': split}}
+      for split in ({'ttl_30m_tokens': 7_000}, {'ttl_30m_tokens': True, 'ttl_12h_tokens': 6_999},
+                    {'ttl_30m_tokens': 3_001, 'ttl_12h_tokens': 4_000}, None)],
+])
+def test_incomplete_or_inconsistent_reported_usage_remains_unpriced(updates):
+    assert sol_cost({**MIXED_USAGE, **updates}) is None
+
+
+def test_zero_absent_and_reported_model_or_tier():
+    zero = {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0,
+            'input_tokens_details': {'cached_tokens': 0, 'cache_write_tokens': 0},
+            'output_tokens_details': {'reasoning_tokens': 0}}
+    assert sol_cost(zero) == '0'
+    assert sol_cost(None) is None
+    assert sol_cost(MIXED_USAGE, model='gpt-6.2-astra') is None
+    assert sol_cost(MIXED_USAGE, tier='priority') is None
+    # Le total de sortie suffit. La décomposition de raisonnement reste inconnue.
+    no_reasoning = {key: value for key, value in MIXED_USAGE.items() if key != 'output_tokens_details'}
+    assert 'output_tokens_details' not in _usage(no_reasoning)
+    assert Decimal(sol_cost(no_reasoning)) == Decimal('0.033900')
+
+
+@pytest.mark.parametrize(('inputs', 'expected'), [(272_000, '0.553900'), (272_001, '1.105804')])
+def test_long_context_applies_to_full_request_including_write_lifetimes(inputs, expected):
+    usage = {**MIXED_USAGE, 'input_tokens': inputs, 'total_tokens': inputs + 400}
+    assert Decimal(sol_cost(usage)) == Decimal(expected)
+
+
+def test_legacy_quote_without_output_cap_uses_reported_totals():
+    from atelier.api_pricing import api_cost, api_quote
+
+    historical = api_quote(SOL, 'grade', {})
+    historical['assumptions'].pop('max_output_tokens')
+    usage = {**MIXED_USAGE, 'output_tokens': 5001, 'total_tokens': 17_001}
+    assert api_cost(historical, usage, reported_model=SOL, service_tier='default') == '0.07991'
+
+
+@pytest.mark.parametrize(('outgoing', 'expected_cost'), [(400, '0.0339'), (5000, '0.0799'), (5001, None)])
+def test_http_refusal_with_cache_breakdown_reconciles_reserved_budget(tmp_path, monkeypatch, outgoing, expected_cost):
+    import httpx
+    from atelier import providers
+    from atelier.api_pricing import api_quote
+
+    store = Store(tmp_path)
+    store.init()
+    monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-project-key')
+    quote = api_quote(SOL, 'grade', {})
+    assert quote['assumptions']['max_output_tokens'] == 5000
+    usage = {**MIXED_USAGE, 'output_tokens': outgoing, 'total_tokens': 12_000 + outgoing}
+    entry = {'identity': providers.provider_identity(store.config, 'openai'),
+             'plan': {'payload': {}, 'images': []}, 'single_send': True, 'pricing': quote}
+    with store.transaction(write=True) as conn:
+        set_budget(conn, '1')
+        identifier = enqueue(conn, 'grade', 1, entry, 'openai', SOL, '0.5')['id']
+        job = claim(conn)
+    monkeypatch.setattr(worker, 'still_current', lambda *_: True)
+    sends = []
+
+    def refusal(request):
+        sends.append((request.method, request.url.path))
+        return httpx.Response(200, json={
+            'id': 'resp_fictif', 'model': SOL, 'service_tier': 'default', 'status': 'completed',
+            'usage': usage, 'output': [{'type': 'message', 'content': [{'type': 'refusal'}]}],
+        })
+
+    monkeypatch.setattr(providers, '_http_client', lambda: httpx.Client(transport=httpx.MockTransport(refusal)))
+    worker.process(store, job)
+    with store.transaction() as conn:
+        final, (receipt,) = stored(conn, identifier)
+        assert sends == [('POST', '/v1/responses')]
+        assert final['state'] == 'failed' and receipt['status'] == 'refusal'
+        assert receipt['consumption'] == usage
+        assert receipt['cost_estimate'] == quote['cost_usd']
+        assert receipt['pricing_version'] == quote['pricing_version']
+        assert receipt['local_reserved_estimate'] == '0.5'
+        assert receipt['calculated_cost_usd'] == expected_cost
+        assert receipt['billed_cost'] is None and receipt['business_validation'] == 'non appliquée'
+        figures = budget(conn)
+        assert figures['reserved'] == '0'
+        assert figures['used'] == (expected_cost if expected_cost is not None else '0.5')
+        assert figures['unknown'] == ('0' if expected_cost is not None else '0.5')

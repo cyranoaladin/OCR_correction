@@ -251,7 +251,9 @@ def public_job(conn, row, base, *, resultat_ecarte=False):
     cancellable = row["state"] in CANCEL_STATES
     return {**{key: public[key] for key in ("id", "model", "state", "estimate", "calculated_cost_usd",
                                            "consumption_unknown", "error")},
+            "cost_estimate": (public.get("pricing") or {}).get("cost_usd"),
             "receipt": load(event["data"]) if event else None, "deposit_pending": not resultat_ecarte and pending(base, row),
+            "late_response": isinstance(public["result"], dict) and public["result"].get("late_response") is True,
             "resultat_ecarte": resultat_ecarte,
             "can_cancel": cancellable,
             "restored_provider_hold": cancellable and held_for_preflight(row, restored_provider_jobs(conn))}

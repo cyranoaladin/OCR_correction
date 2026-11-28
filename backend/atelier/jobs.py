@@ -151,11 +151,13 @@ def recover(conn, *, all_running=False):
             transition(conn, row["id"], "outcome_unknown", charge=row["estimate"],
                        error="Requête interrompue après préparation de l’envoi. Consommation distante inconnue.")
             if row["provider"] == "openai":
+                pricing = load(row["payload"]).get("pricing") or {}
                 audit(conn, "provider_attempt", row["id"], {
                     "date": now(), "attempt": row["attempt"], "provider": "openai", "model": row["model"],
                     "status": "outcome_unknown", "sent": True, "request_id": None, "response_id": None,
                     "http_status": None, "schema_validation": "non aboutie", "business_validation": "non appliquée",
                     "consumption": None, "consumption_unknown": True,
+                    "cost_estimate": pricing.get("cost_usd"), "pricing_version": pricing.get("pricing_version"),
                     "local_reserved_estimate": dollars(row["estimate"]), "calculated_cost_usd": None,
                     "billed_cost": None, "account_balance": None,
                 })

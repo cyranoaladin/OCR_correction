@@ -35,6 +35,7 @@ class Store:
         self.config = self.root / "configuration"
         self.tmp = self.root / "temporaires"
         self.db = self.root / "atelier.sqlite3"
+        self.preflight_fingerprints: dict[str, str] = {}
         for directory in (self.root, self.blobs, self.config, self.tmp):
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             directory.chmod(0o700)

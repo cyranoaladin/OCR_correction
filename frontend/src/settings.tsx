@@ -1,3 +1,4 @@
+import { CacheUsage, CostBreakdown, type ReceiptAmounts, type TokenUsage } from './provider-receipt.tsx';
 import { useState } from 'react';
 import { CirclePlay, Database, FlaskConical, Pause, Plus, RotateCcw, ShieldCheck, Square } from 'lucide-react';
 import { api, apiRoot, ApiError, goto, ouvrirExemplePoste } from './api.ts';
@@ -50,12 +51,12 @@ function TaskPriority({ priority, disabled, save }: { priority: number; disabled
     <button type="submit" className="small" disabled={disabled || !value || Number(value) === priority}>Enregistrer la priorité</button>
   </form>;
 }
-type ProviderReceipt = {
+type ProviderReceipt = ReceiptAmounts & {
   date: string; attempt: number; model: string; provider: string; status: string;
   request_id?: string | null; response_id?: string | null; http_status?: number | null;
   schema_validation?: string; business_validation?: string; late?: boolean; plan_trial_attempt?: number | null;
-  billing_basis?: string; local_reserved_estimate?: string; calculated_cost_usd?: string | null; billed_cost?: string | null;
-  consumption?: { input_tokens?: number; output_tokens?: number; total_tokens?: number } | null;
+  billing_basis?: string;
+  consumption?: TokenUsage | null;
 };
 
 function ReceiptList({ job }: { job: Job }) {
@@ -87,11 +88,9 @@ function ReceiptList({ job }: { job: Job }) {
         <div>{receipt.consumption ?
           <>{receipt.consumption.input_tokens ?? '—'} jetons d’entrée · {receipt.consumption.output_tokens ?? '—'} de sortie
             {receipt.consumption.total_tokens != null && <> · {receipt.consumption.total_tokens} au total</>}</> : 'Jetons inconnus'}</div>
-        {receipt.provider === 'openai' && <>
-          {receipt.local_reserved_estimate !== undefined && <div>Budget réservé pour cet envoi · {formatScore(receipt.local_reserved_estimate)} USD</div>}
-          {receipt.calculated_cost_usd != null && <div>Coût calculé d’après les jetons · <strong>{formatScore(receipt.calculated_cost_usd)} USD</strong></div>}
-          {receipt.billed_cost != null && <div>Coût facturé · {formatScore(receipt.billed_cost)} USD</div>}
-        </>}
+        <CacheUsage usage={receipt.consumption}/>
+        {receipt.provider === 'openai' &&
+          <CostBreakdown amounts={{...receipt, cost_estimate: receipt.cost_estimate ?? pricing?.cost_usd}}/>}
       </li>)}</ul> : <p>{job.state === 'outcome_unknown' ? 'Le fournisseur a pu recevoir la demande. Aucun reçu n’est disponible.' : 'Aucun reçu enregistré pour ce traitement.'}</p>)}
   </div>;
 }

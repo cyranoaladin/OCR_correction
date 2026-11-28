@@ -14,10 +14,12 @@ ROOT_FILES = {
     "atelier", "atelier.env.example", "pyproject.toml", "uv.lock", "README.md",
     "frontend/index.html", "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json",
     "frontend/eslint.config.mjs", "frontend/typographie.mjs", "circuit/static/theme-poste.css",
-    "demo/eleves.csv", "tests/fixtures/relecture-maths-fictive.json",
-    "tests/fixtures/bareme-continuite-terminale.json", "circuit/fixtures/bareme_demo.json",
+    "demo/eleves.csv",
+    "tests/fixtures/relecture-maths-fictive.json", "tests/fixtures/bareme-continuite-terminale.json", "circuit/fixtures/bareme_demo.json",
+    ".github/workflows/ci.yml", "procedure/controle_bilans.py", "procedure/profils.py",
+    "procedure/test_controle_bilans.py", "procedure/test_profils.py",
     "circuit/README.md", "docs/POSTE_ENSEIGNANT.md", "docs/GUIDE.md", "docs/BAREMES_JSON.md",
-    "docs/OPENAI_API.md", "docs/SAUVEGARDE.md",
+    "docs/OPENAI_API.md", "docs/SAUVEGARDE.md", "docs/ASSISTANCE_ESPACES.md",
 }
 CODE_PATH = re.compile(
     r"backend/atelier/(?:[a-z_]+\.py|migrations/[0-9]+_[a-z_]+\.sql|prompts/[a-z0-9.\-]+\.txt)"

@@ -270,3 +270,170 @@ def test_discarded_server_preflight_cannot_authorize_an_api_request(ready):
         rejected = client.post(endpoint, json={**body, "account_stamp": quote["account"]["stamp"],
                                               "preview_token": quote["preview_token"]})
         assert rejected.status_code == 409, rejected.text
+
+
+@pytest.mark.parametrize("kind", ["read", "grade"])
+@pytest.mark.parametrize("moment", ["unchanged", "before_confirm", "before_send"])
+def test_preflight_binds_exact_prompt(ready, monkeypatch, tmp_path, kind, moment):
+    from atelier import provider_payload, providers
+    from atelier.worker import process
+
+    store, copy, page = ready
+    if kind == "grade":
+        with store.transaction(write=True) as conn:
+            copy = patch_copy(conn, copy["id"], CopyPatch(version=copy["version"], regions=[
+                {"id": "R1", "page_id": page, "box": [.1, .1, .5, .1], "question": "Q1",
+                 "text": "x = 2", "validated": True}]))["copy"]
+    endpoint = f"/api/v1/copies/{copy['id']}/jobs"
+    fields = {**selection(kind), "version": copy["version"]}
+    if kind == "grade":
+        fields["question"] = "Q1"
+    sent = []
+
+    def observe(request):
+        sent.append(request)
+        return httpx.Response(400, json={"error": {"code": "fixture"}})
+
+    transport(monkeypatch, providers, observe)
+
+    def change_prompt():
+        name = f"{kind}-v{provider_payload.PROMPT_FILES[kind]}.txt"
+        original = (provider_payload.PROMPTS / name).read_text()
+        changed = original.replace("la ", "LA ", 1)
+        assert original != changed and len(original.encode()) == len(changed.encode())
+        folder = tmp_path / "prompts"
+        folder.mkdir()
+        (folder / name).write_text(changed)
+        monkeypatch.setattr(provider_payload, "PROMPTS", folder)
+
+    with browser(store) as client:
+        client.get("/")
+        preview = client.post(endpoint + "/preview", json=fields)
+        assert preview.status_code == 200
+        quote = preview.json()
+        if moment == "before_confirm":
+            change_prompt()
+        response = client.post(endpoint, json={**fields, "account_stamp": quote["account"]["stamp"],
+                                                "preview_token": quote["preview_token"]})
+        if moment == "before_confirm":
+            assert response.status_code == 409
+            with store.transaction() as conn:
+                assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
+                assert budget(conn)["reserved"] == "0"
+            assert not sent
+            return
+        assert response.status_code == 202
+        if moment == "before_send":
+            change_prompt()
+        with store.transaction(write=True) as conn:
+            job = claim(conn)
+        process(store, job)
+        assert len(sent) == (1 if moment == "unchanged" else 0)
+
+
+def test_changed_scan_bytes_refuse_confirmation(ready):
+    store, copy, _ = ready
+    endpoint = f"/api/v1/copies/{copy['id']}/jobs"
+    fields = {**selection(), "version": copy["version"]}
+    with browser(store) as client:
+        client.get("/")
+        quote = client.post(endpoint + "/preview", json=fields).json()
+        with store.transaction() as conn:
+            page, = current(conn, copy["id"])["pages"]
+        (store.blobs / page["digest"]).write_bytes(b"scan fictif remplace")
+        response = client.post(endpoint, json={**fields, "account_stamp": quote["account"]["stamp"],
+                                               "preview_token": quote["preview_token"]})
+        assert response.status_code == 409
+    with store.transaction() as conn:
+        assert budget(conn)["reserved"] == "0"
+        assert conn.execute("SELECT count(*) FROM job").fetchone()[0] == 0
+
+
+def test_repeated_preflight_renders_the_scan_once_and_send_checks_again(ready, providers, monkeypatch):
+    from atelier import assistance
+    from atelier.worker import process
+
+    store, copy, _ = ready
+    render = assistance.masked_page
+    renders = []
+    posts = []
+
+    def observed(source, boxes, **options):
+        renders.append(len(source))
+        return render(source, boxes, **options)
+
+    def receive(request):
+        posts.append(request)
+        return httpx.Response(400, json={"error": {"code": "fixture"}})
+
+    monkeypatch.setattr(assistance, "masked_page", observed)
+    transport(monkeypatch, providers, receive)
+    path = f"/api/v1/copies/{copy['id']}/jobs"
+    fields = {**selection(), "version": copy["version"]}
+    with browser(store) as client:
+        for _ in range(2):
+            preview = client.post(path + "/preview", json=fields)
+            assert preview.status_code == 200, preview.text
+        quote = preview.json()
+        confirmation = client.post(path, json={**fields, "account_stamp": quote["account"]["stamp"],
+                                             "preview_token": quote["preview_token"]})
+        assert confirmation.status_code == 202, confirmation.text
+        assert len(renders) == 1 and not posts
+    with store.transaction(write=True) as conn:
+        job = claim(conn)
+    process(store, job)
+    assert len(renders) == 2 and len(posts) == 1
+
+
+def test_warm_preflight_rechecks_image_preparation_limits(ready, monkeypatch):
+    store, copy, _ = ready
+    path = f"/api/v1/copies/{copy['id']}/jobs"
+    fields = {**selection(), "version": copy["version"]}
+    with browser(store) as client:
+        preview = client.post(path + "/preview", json=fields)
+        assert preview.status_code == 200, preview.text
+        quote = preview.json()
+        monkeypatch.setenv("ATELIER_PAGE_PIXELS", "100")
+        changed_preview = client.post(path + "/preview", json=fields)
+        assert changed_preview.status_code == 409, changed_preview.text
+        confirmation = client.post(path, json={**fields, "account_stamp": quote["account"]["stamp"],
+                                             "preview_token": quote["preview_token"]})
+        assert confirmation.status_code == 409, confirmation.text
+    with store.transaction() as conn:
+        assert budget(conn)["reserved"] == "0"
+
+
+def test_worker_refuses_different_render_after_warm_preflight(ready, monkeypatch, providers):
+    from atelier import assistance
+    from atelier.worker import process
+
+    store, copy, _ = ready
+    path = f"/api/v1/copies/{copy['id']}/jobs"
+    fields = {**selection(), "version": copy["version"]}
+    calls = []
+
+    def observe(request):
+        calls.append(request)
+        return httpx.Response(400, json={"error": {"code": "fixture"}})
+
+    transport(monkeypatch, providers, observe)
+    with browser(store) as client:
+        preview = client.post(path + "/preview", json=fields).json()
+        accepted = client.post(path, json={**fields, "account_stamp": preview["account"]["stamp"],
+                                           "preview_token": preview["preview_token"]})
+        assert accepted.status_code == 202, accepted.text
+        render = assistance.masked_page
+
+        def different_render(*args, **kwargs):
+            image = render(*args, **kwargs)
+            return image[:-2] + b"\x00" + image[-2:]
+
+        monkeypatch.setattr(assistance, "masked_page", different_render)
+        with store.transaction(write=True) as conn:
+            job = claim(conn)
+        process(store, job)
+        finished = client.get(f"/api/v1/jobs/{job['id']}").json()
+        assert finished["state"] == "failed" and "requête a changé" in finished["error"]
+    with store.transaction() as conn:
+        assert budget(conn)["reserved"] == budget(conn)["used"] == "0"
+    assert not calls
