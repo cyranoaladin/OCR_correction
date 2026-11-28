@@ -32,11 +32,30 @@ jobs:
       - name: Installer les outils du poste
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age bubblewrap fonts-dejavu-core iproute2 libseccomp2 poppler-utils python3.12-venv tesseract-ocr tesseract-ocr-fra util-linux
+          sudo apt-get install -y --no-install-recommends age apparmor bubblewrap fonts-dejavu-core iproute2 libseccomp2 poppler-utils python3.12-venv tesseract-ocr tesseract-ocr-fra util-linux
           /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
           /usr/bin/google-chrome --version
           /usr/bin/python3 -m venv "$RUNNER_TEMP/uv-tool"
           "$RUNNER_TEMP/uv-tool/bin/pip" install --disable-pip-version-check --index-url https://pypi.org/simple uv==0.9.3
+
+      - name: Vérifier l’isolation des documents sur le runner
+        run: |
+          verifier_bwrap() {
+            /usr/bin/bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL \
+              --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 -- /usr/bin/true
+          }
+          if ! verifier_bwrap; then
+            test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+            # Profil propre au binaire du paquet Ubuntu, sur la VM éphémère de ce job.
+            sudo /usr/sbin/apparmor_parser -r <<'PROFIL'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFIL
+            verifier_bwrap
+          fi
 
       - name: Installer les dépendances verrouillées
         run: |
