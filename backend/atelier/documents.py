@@ -327,7 +327,7 @@ def _jpeg(image, *, quality=94):
     if "A" in image.getbands():
         clean.paste(image, mask=image.getchannel("A"))
     else:
-        clean.paste(image.convert("RGB"))
+        clean.paste(image if image.mode == "RGB" else image.convert("RGB"))
     encoded = io.BytesIO()
     clean.save(encoded, format="JPEG", quality=quality, subsampling=0)
     return encoded.getvalue()
@@ -353,7 +353,7 @@ def _image(raw: bytes, config: dict):
                 flattened = Image.new("RGB", image.size, "white")
                 flattened.paste(image, mask=image.getchannel("A"))
                 image = flattened
-            else:
+            elif image.mode != "RGB":
                 image = image.convert("RGB")
             return image, {3: 180, 5: 90, 6: 90, 7: 270, 8: 270}.get(orientation, 0)
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError) as error:
