@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titre %}Statistiques de classe{% endblock %}
+{% block assets %}<link rel="stylesheet" href="{{ url_for('static', filename='statistiques.css') }}">{% endblock %}
+{% block corps %}
+<header class="page-heading">
+  <div>
+    <h1>Statistiques de classe</h1>
+    {% if statistiques %}<p class="intro"><strong>{{ statistiques.traitees }} sur {{ statistiques.effectif }}</strong> {{ 'bilan validé' if statistiques.traitees == 1 else 'bilans validés' }}</p>{% endif %}
+  </div>
+  {% if statistiques %}<a class="button button-secondary" href="{{ url_for('statistiques_csv') }}">Exporter les statistiques CSV</a>{% endif %}
+</header>
+{% if journal %}<div class="notice notice-error" role="alert"><strong>Le journal du circuit est altéré.</strong><p>{{ journal|join(' · ') }}</p></div>{% endif %}
+{% if statistiques %}
+  {% if statistiques.anomalies %}
+    <details class="notice notice-error"><summary>Certaines copies demandent un contrôle</summary>
+      <ul>{% for anomalie in statistiques.anomalies %}<li>{{ anomalie }}</li>{% endfor %}</ul>
+    </details>
+  {% endif %}
+  <div class="statistiques-grille">
+    <section class="panel panel-padded" aria-labelledby="notes-stats">
+      <h2 id="notes-stats">Notes validées sur 20</h2>
+      {% if statistiques.traitees %}
+        <dl class="statistiques-indicateurs">
+          {% for cle, texte in indicateurs.items() %}<div><dt>{{ texte }}</dt><dd>{{ statistiques[cle]|formater_stat }}</dd></div>{% endfor %}
+        </dl>
+      {% else %}<p>Aucun bilan validé pour le moment.</p>{% endif %}
+    </section>
+    <section class="panel panel-padded" aria-labelledby="ecarts-stats">
+      <h2 id="ecarts-stats">Écarts examinés</h2>
+      <dl class="statistiques-indicateurs">
+        {% for cle, texte in ecarts.items() %}<div><dt>{{ texte }}</dt><dd>{{ statistiques.ecarts[cle] }}</dd></div>{% endfor %}
+      </dl>
+    </section>
+    {% if statistiques.traitees %}
+      <section class="panel panel-padded" aria-labelledby="histogramme-stats">
+        <h2 id="histogramme-stats">Distribution des notes</h2>
+        <dl class="statistiques-histogramme">
+          {% for tranche in statistiques.histogramme %}
+            <div><dt>{{ tranche|libelle_tranche }}</dt><dd><meter aria-hidden="true" min="0" max="{{ statistiques.traitees }}" value="{{ tranche.effectif }}"></meter><span>{{ tranche.effectif }}</span></dd></div>
+          {% endfor %}
+        </dl>
+      </section>
+      <section class="panel panel-padded" aria-labelledby="questions-stats">
+        <h2 id="questions-stats">Réussite par question</h2>
+        <p class="muted">Part des points possibles obtenue dans les bilans validés.</p>
+        <dl class="statistiques-questions">
+          {% for question, valeur in statistiques.questions.items() %}
+            <div{% if valeur is not none %} class="intensite-{{ (valeur // 25)|int }}"{% endif %}>
+              <dt>{{ question }}</dt><dd>{{ (valeur|formater_stat ~ ' %') if valeur is not none else '—' }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </section>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

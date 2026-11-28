@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block titre %}Copies de l’évaluation{% endblock %}
+{% block assets %}
+<link rel="stylesheet" href="{{ url_for('static', filename='tableau.css') }}">
+{% if recherche_locale %}<script src="{{ url_for('static', filename='recherche-tableau.js') }}" defer></script>{% endif %}
+{% endblock %}
+
+{% macro lien_filtre(option, filtre) %}
+  <a class="tableau-filtre" href="{{ option.url }}" data-code-file="{{ option.code or 'toutes' }}"{% if option.code == filtre %} aria-current="page"{% endif %}>
+    <span>{{ option.libelle[:1]|upper }}{{ option.libelle[1:] }}</span><span class="tableau-compteur">{{ option.compte }}</span>
+  </a>
+{% endmacro %}
+
+{% block corps %}
+<div class="tableau">
+  <header class="page-heading tableau-titre">
+    <div>
+      <h1>Copies de l’évaluation</h1>
+      {% if titre_evaluation %}<p class="intro">{{ titre_evaluation }}</p>{% endif %}
+    </div>
+    <div class="tableau-titre-actions">
+      {% if atelier_id and not journal %}
+        <a class="button" href="/#/evaluations/{{ atelier_id }}/circuit?verification=lot{% if file_active %}&amp;etat={{ file_active|urlencode }}{% endif %}">Vérifier plusieurs copies</a>
+      {% endif %}
+      {% if recherche_locale %}
+        <a class="button" href="/api/v1/assessments/{{ atelier_id }}/circuit/resultats.csv">Télécharger le CSV Pronote</a>
+        <a class="button" href="/api/v1/assessments/{{ atelier_id }}/circuit/resultats">Ouvrir le relevé imprimable</a>
+      {% endif %}
+      {% if not journal %}
+        <p class="status status-success">{% if demo %}Registre de cette démonstration intact.{% else %}Journal du circuit intact.{% endif %}</p>
+        {% if not demo %}
+          <div data-tableau-reprise data-file-active="{{ file_active }}" data-restaurer-file="{{ 'true' if restaurer_file else 'false' }}"
+               data-codes-reprise="{{ codes_reprise|join(' ') }}">
+            <a class="button" data-reprendre-copie href="{{ url_for('reprendre_copie', copie='MODELE_REPRISE') }}" hidden>Reprendre la dernière copie</a>
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+  {% if demo %}<p class="notice demo-note">Chaque copie fictive illustre un état du circuit.</p>{% endif %}
+  {% if journal %}<div class="notice notice-error" role="alert"><strong>Journal du circuit altéré</strong><p>{{ journal|join(' · ') }}</p></div>{% endif %}
+
+  {% if total %}
+    {% if recherche_locale and lignes %}
+      <div class="panel tableau-recherche" role="search" aria-label="Rechercher des copies" data-recherche-locale hidden>
+        <div>
+          <label for="tableau-requete">Code de copie ou nom</label>
+          <input id="tableau-requete" type="search" maxlength="120" autocomplete="off" aria-controls="file-copies" spellcheck="false">
+        </div>
+        <button type="button" data-effacer-recherche hidden>Effacer la recherche</button>
+      </div>
+    {% elif not demo and not recherche_locale %}
+      <form id="recherche-copies" class="panel tableau-recherche" method="post" action="{{ url_recherche }}" role="search" aria-label="Rechercher des copies" data-recherche-copies>
+        <input type="hidden" name="csrf" value="{{ csrf_recherche }}">
+        <div>
+          <label for="tableau-requete">Code de copie ou nom</label>
+          <input id="tableau-requete" type="search" name="q" value="{{ requete }}" maxlength="120" autocomplete="off">
+        </div>
+        <button class="primary" type="submit">Rechercher</button>
+        {% if requete and nombre_correspondances %}<button type="submit" class="secondary" name="effacer" value="1">Effacer la recherche</button>{% endif %}
+      </form>
+    {% endif %}
+    <nav class="tableau-etats" aria-label="Filtrer les copies par état" id="filtres-copies" tabindex="-1">
+      <div class="tableau-etats-entete">
+        <div><h2>Étapes de correction</h2><a class="tableau-acces-file" href="#file-copies">Voir la file</a></div>
+        {{ lien_filtre(filtres[0], filtre) }}
+      </div>
+      <div class="tableau-etapes">
+        {% for etape in etapes %}
+          <section class="tableau-etape" aria-labelledby="etape-copies-{{ loop.index }}">
+            <h3 id="etape-copies-{{ loop.index }}">{{ etape.libelle }} <span class="tableau-compteur">{{ etape.compte }}</span></h3>
+            <ul>
+              {% for option in etape.options %}<li>{{ lien_filtre(option, filtre) }}</li>{% endfor %}
+            </ul>
+          </section>
+        {% endfor %}
+      </div>
+    </nav>
+  {% endif %}
+
+  <section class="panel tableau-resultats" aria-labelledby="tableau-resultats-titre" id="file-copies" tabindex="-1" data-tableau-copies>
+    <div class="tableau-resultats-entete">
+      <h2 id="tableau-resultats-titre">File de copies</h2>
+      <div class="tableau-resultats-actions">
+        <p class="muted" data-compteur-copies{% if recherche_locale %} aria-live="polite" data-total="{{ total }}"{% endif %}>
+          {% if filtre or requete %}{{ lignes|length }} sur {% endif %}{{ total }} {{ 'copie' if total == 1 else 'copies' }}
+        </p>
+        {% if filtre or requete %}<a href="#filtres-copies">Modifier les filtres</a>{% endif %}
+      </div>
+    </div>
+    {% if lignes %}
+      <table class="copies-table" role="table" aria-labelledby="tableau-resultats-titre">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Copie</th><th scope="col" role="columnheader">Élève</th><th scope="col" role="columnheader">État</th><th scope="col" class="numeric" role="columnheader">Note sur 20</th><th scope="col" role="columnheader">Action</th></tr></thead>
+        <tbody role="rowgroup">
+          {% for l in lignes %}
+            <tr role="row" data-copie-ligne="{{ l.copie }}">
+              <th scope="row" role="rowheader" class="copy-number">{{ l.copie }}</th>
+              <td role="cell" class="copy-student">{{ l.nom or '—' }}</td>
+              <td role="cell" class="copy-status">
+                <span class="status" data-status="{{ l.code }}">{{ l.etat }}</span>
+                {% if l.cause %}<span class="status-detail">{{ l.cause }}</span>{% endif %}
+              </td>
+              <td role="cell" class="numeric copy-grade">
+                <span class="tableau-note-libelle" aria-hidden="true">Note</span>
+                {% if l.note is not none %}{{ l.note.note_sur_20|note }}<span class="tableau-note-libelle" aria-hidden="true">/20</span>
+                  {% if l.provisoire %}<span class="tableau-note-provisoire" data-note-provisoire>Provisoire</span>{% endif %}
+                {% else %}<span class="muted" aria-label="Note non disponible">—</span>{% endif %}
+              </td>
+              <td role="cell" class="copy-action">
+                {% if journal %}<span class="muted">Actions suspendues</span>
+                {% else %}<a href="{{ l.action_url }}" aria-label="{{ l.action_libelle }} · {{ l.copie }}">{{ l.action_libelle }} <span aria-hidden="true">→</span></a>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if recherche_locale %}
+        <div class="empty-state tableau-vide" data-recherche-vide hidden>
+          <h3>Aucune copie trouvée</h3>
+          <p>Vérifiez le code ou essayez une partie du nom.</p>
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="empty-state tableau-vide" data-copies-vides>
+        {% if not total %}
+          <h3>Aucune copie dans cette évaluation.</h3>
+          {% if atelier_id %}<p><a href="/#/evaluations/{{ atelier_id }}/copies">Préparer les copies dans l’Atelier</a></p>
+          {% elif not demo %}<p>Ajoutez les scans masqués à l’évaluation pour commencer.</p>
+            <details><summary>Détails techniques</summary><p>Dans <code>01_pages</code>, créez un dossier par copie.</p></details>{% endif %}
+        {% elif filtre and nombre_correspondances %}
+          <h3>Aucun résultat dans cet état</h3>
+          <p>Les copies correspondantes se trouvent à une autre étape.</p>
+          <a href="{{ filtres[0].url }}">{% if requete %}Chercher dans tous les états{% else %}Voir tous les états{% endif %}</a>
+        {% elif requete %}
+          <h3>Aucune copie trouvée</h3>
+          <p>Vérifiez le code ou essayez une partie du nom.</p>
+          <button type="submit" class="secondary" name="effacer" value="1" form="recherche-copies">Effacer la recherche</button>
+        {% else %}
+          <h3>Aucune copie ne correspond à ce filtre.</h3>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

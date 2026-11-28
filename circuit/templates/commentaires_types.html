@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block titre %}Commentaires types{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='retours.css') }}">
+  <script src="{{ url_for('static', filename='commentaires_types.js') }}" defer></script>
+{% endblock %}
+
+{% macro cibles(selection) %}
+  <details class="commentaires-questions">
+    <summary>Limiter à certaines questions</summary>
+    <fieldset>
+      <legend>Questions associées</legend>
+      <p>Laissez la sélection vide pour tous les champs.</p>
+      {% for question in questions %}
+        <label><input type="checkbox" name="questions" value="{{ question }}"{% if question in selection %} checked{% endif %}> {{ question }}</label>
+      {% endfor %}
+    </fieldset>
+  </details>
+{% endmacro %}
+
+{% block corps %}
+<div class="narrow action-workspace"{% if actualisee and not erreur %} data-bibliotheque-actualisee="{{ url_for('commentaires_types', copie=copie) }}"{% endif %}>
+  <nav class="page-back" aria-label="Retour"><a href="{{ url_for('modifier_retours', copie=copie) }}">← Modifier les retours</a></nav>
+  <header class="page-heading">
+    <div><h1>Commentaires types</h1><p class="intro">Ces commentaires restent dans l’espace privé de cette évaluation.</p></div>
+  </header>
+  {% if erreur %}<p class="notice notice-error" role="alert">{{ erreur }}</p>{% endif %}
+  {% if revision %}
+    <section class="panel panel-padded" aria-labelledby="ajouter-commentaire">
+      <h2 id="ajouter-commentaire">Ajouter un commentaire</h2>
+      <form method="post" class="commentaires-formulaire">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="revision" value="{{ revision }}">
+        <label>Texte du commentaire <textarea name="texte" rows="3" maxlength="{{ limite }}" required>{{ ajouts.texte }}</textarea></label>
+        {{ cibles(ajouts.questions) }}
+        <button class="primary" type="submit" name="action" value="ajouter">Ajouter le commentaire</button>
+      </form>
+    </section>
+    {% if commentaires %}
+      <section class="panel panel-padded" aria-labelledby="commentaires-enregistres">
+        <h2 id="commentaires-enregistres">Commentaires enregistrés</h2>
+        {% for commentaire in commentaires %}
+          <details class="commentaire-enregistre">
+            <summary>{{ commentaire.texte|truncate(100, true) }}</summary>
+            <form method="post" class="commentaires-formulaire">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="revision" value="{{ revision }}">
+              <input type="hidden" name="identifiant" value="{{ commentaire.id }}">
+              <label>Texte du commentaire <textarea name="texte" rows="3" maxlength="{{ limite }}" required>{{ commentaire.texte }}</textarea></label>
+              {{ cibles(commentaire.questions|default([])) }}
+              <div class="form-actions">
+                <button type="submit" name="action" value="modifier">Enregistrer</button>
+                <button class="button-secondary" type="submit" name="action" value="supprimer" formnovalidate>Supprimer</button>
+              </div>
+            </form>
+          </details>
+        {% endfor %}
+      </section>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

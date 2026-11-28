@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titre %}Correction{% endblock %} · Correction augmentée par l’IA</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme-poste.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='circuit.css') }}">
+  <script src="{{ url_for('static', filename='circuit.js') }}" defer></script>
+  {% if not demo %}<script src="{{ url_for('static', filename='continuite.js') }}" defer></script>{% endif %}
+  {% block assets %}{% endblock %}
+</head>
+<body{% if demo %} class="demo"{% else %} data-reprise-evaluation="{{ reprise_evaluation }}"{% endif %}>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
+  <header class="site-header">
+    <div class="site-nav">
+      <a class="site-name" href="{{ url_for('liste') }}">Correction augmentée par l’IA</a>
+      <nav aria-label="Navigation principale">
+        {% if demo %}
+          <a href="{{ url_for('liste') }}#demonstration">Les copies</a>
+        {% else %}
+          {% if atelier_id %}<a href="/#/evaluations/{{ atelier_id }}/circuit">Retour à l’Atelier</a>{% endif %}
+          <a href="{{ url_for('liste') }}">Évaluation</a>
+          <a href="{{ url_for('revue_classe') }}">Revue de classe</a>
+          <a href="{{ url_for('statistiques_classe') }}">Statistiques</a>
+          <a href="{{ url_for('demarche') }}">La démarche</a>
+        {% endif %}
+      </nav>
+      <span class="site-mode">{% if demo %}Démo en lecture seule{% else %}Circuit local{% endif %}</span>
+    </div>
+  </header>
+  {% if demo %}
+    <aside class="bandeau-demo" aria-label="À propos de la démonstration">
+      <div class="demo-contenu">
+        <p><strong>Démonstration : correction augmentée par l’IA sur des copies fictives.</strong> Les notes, les propositions et les bilans sont écrits à l’avance. Aucune IA n’a corrigé ces copies.</p>
+        <a href="{{ url_for('liste') }}#demonstration">Voir les copies fictives</a>
+      </div>
+    </aside>
+  {% endif %}
+  <main id="contenu">
+    {% if g.correspondance_invalide %}<p class="notice notice-warning" role="status">La liste locale des élèves est illisible. Les copies restent accessibles par leur code.</p>{% endif %}
+    {% if not demo %}
+      {% for message in get_flashed_messages() %}<p class="notice notice-success" role="status">{{ message }}</p>{% endfor %}
+    {% endif %}
+    {% block corps %}{% endblock %}
+  </main>
+</body>
+</html>

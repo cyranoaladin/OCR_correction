@@ -1,0 +1,93 @@
+{
+  "titre": "Évaluation fictive du circuit de correction",
+  "unite_en_points": 0.25,
+  "max_unites": 80,
+  "questions": [
+    {
+      "id": "1.1",
+      "max_unites": 6,
+      "criteres": [
+        {"id": "1.1.1", "max_unites": 3, "attendu": "Calculer la dérivée de la différence entre e^(−x) et x."},
+        {"id": "1.1.2", "max_unites": 3, "attendu": "Relier la positivité de l’exponentielle au signe strict de la dérivée et au sens de variation de f."}
+      ]
+    },
+    {
+      "id": "1.2",
+      "max_unites": 6,
+      "criteres": [
+        {"id": "1.2.1", "max_unites": 2, "attendu": "Donner les images des deux bornes de l’intervalle."},
+        {"id": "1.2.2", "max_unites": 2, "attendu": "Associer la continuité et l’encadrement de zéro par les images des bornes à l’existence d’une racine."},
+        {"id": "1.2.3", "max_unites": 2, "attendu": "Utiliser la décroissance stricte déjà établie pour expliquer pourquoi une deuxième racine est impossible."}
+      ]
+    },
+    {
+      "id": "1.3",
+      "max_unites": 4,
+      "criteres": [
+        {"id": "1.3.1", "max_unites": 3, "attendu": "Produire deux évaluations numériques de f autour de sa racine et faire apparaître leurs signes opposés."},
+        {"id": "1.3.2", "max_unites": 1, "attendu": "Déduire un intervalle ouvert qui contient β."}
+      ]
+    },
+    {
+      "id": "2.1",
+      "max_unites": 8,
+      "criteres": [
+        {"id": "2.1.1", "max_unites": 3, "attendu": "Dériver le polynôme p et factoriser le résultat pour repérer les changements de signe."},
+        {"id": "2.1.2", "max_unites": 3, "attendu": "Distinguer le signe de la dérivée entre −1 et 1 de son signe à l’extérieur."},
+        {"id": "2.1.3", "max_unites": 2, "attendu": "Donner les trois branches de variation dans le bon ordre."}
+      ]
+    },
+    {
+      "id": "2.2",
+      "max_unites": 16,
+      "criteres": [
+        {"id": "2.2.1", "max_unites": 6, "attendu": "Justifier qu’il existe un zéro sur chacune des trois branches, à partir de la continuité et des valeurs de p."},
+        {"id": "2.2.4", "max_unites": 6, "attendu": "Distinguer les trois intervalles et présenter le décompte des solutions du polynôme."},
+        {"id": "2.2.8", "max_unites": 4, "attendu": "Relier la stricte monotonie à l’impossibilité d’avoir deux zéros sur une même branche."}
+      ]
+    },
+    {
+      "id": "2.3a",
+      "max_unites": 4,
+      "criteres": [
+        {"id": "2.3a.1", "max_unites": 2, "attendu": "Évaluer le signe de p aux deux centièmes proposés pour la racine centrale."},
+        {"id": "2.3a.2", "max_unites": 2, "attendu": "Conclure que α est strictement comprise entre les deux valeurs retenues."}
+      ]
+    },
+    {
+      "id": "2.3b",
+      "max_unites": 4,
+      "criteres": [
+        {"id": "2.3b.1", "max_unites": 2, "attendu": "S’appuyer sur la décroissance de p entre −1 et 1 pour comparer les valeurs de p à p(α)."},
+        {"id": "2.3b.2", "max_unites": 2, "attendu": "Conclure au signe positif avant α et négatif après α sur cet intervalle."}
+      ]
+    },
+    {
+      "id": "3.1",
+      "max_unites": 10,
+      "criteres": [
+        {"id": "3.1.1", "max_unites": 4, "attendu": "Calculer la dérivée de g et en tirer la croissance sur [1 ; 2]."},
+        {"id": "3.1.2", "max_unites": 3, "attendu": "Calculer les images de 1 et de 2 sous forme de fractions."},
+        {"id": "3.1.3", "max_unites": 3, "attendu": "Montrer que l’intervalle délimité par ces deux images est contenu dans [1 ; 2]."}
+      ]
+    },
+    {
+      "id": "3.2",
+      "max_unites": 10,
+      "criteres": [
+        {"id": "3.2.1", "max_unites": 3, "attendu": "Établir l’encadrement et l’ordre des deux premiers termes."},
+        {"id": "3.2.2", "max_unites": 4, "attendu": "Dans l’hérédité, utiliser la croissance de g pour transmettre l’ordre de deux termes consécutifs."},
+        {"id": "3.2.3", "max_unites": 3, "attendu": "Mobiliser la stabilité de l’intervalle et conclure à l’encadrement et à la croissance de la suite."}
+      ]
+    },
+    {
+      "id": "3.3",
+      "max_unites": 12,
+      "criteres": [
+        {"id": "3.3.1", "max_unites": 5, "attendu": "Conclure à la convergence à partir de la croissance et de la majoration, en nommant la limite ℓ."},
+        {"id": "3.3.2", "max_unites": 4, "attendu": "Résoudre l’équation de la limite et sélectionner la racine positive à l’aide de l’encadrement."},
+        {"id": "3.3.3", "max_unites": 3, "attendu": "Justifier l’équation ℓ = g(ℓ) par la relation de récurrence et la continuité de g en ℓ."}
+      ]
+    }
+  ]
+}

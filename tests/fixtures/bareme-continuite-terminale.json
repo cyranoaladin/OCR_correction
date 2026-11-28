@@ -1,0 +1,381 @@
+{
+  "titre": "Évaluation fictive de continuité, polynômes et itérations affines",
+  "version": "demo-1",
+  "source": "Sujet synthétique de validation du logiciel, rédigé pour cette fixture",
+  "donnees": {
+    "f": "f(x)=3−x² pour 1 ≤ x ≤ 2.",
+    "p": "p(x)=x³−12x+3 sur la droite réelle.",
+    "g": "g(x)=(x+4)/3 sur la droite réelle.",
+    "suite": "u₀=1 et uₙ₊₁=g(uₙ) pour tout entier n ≥ 0."
+  },
+  "unite_en_points": 0.25,
+  "max_unites": 80,
+  "exercices": {
+    "1": 16,
+    "2": 32,
+    "3": 32
+  },
+  "consignes": [
+    "Cette évaluation de démonstration a été créée pour le test d’import. Les objets mathématiques et les fragments de copie sont fictifs.",
+    "Attribuer chaque unité à une étape visible et indiquer la région de la page qui étaye cette décision.",
+    "Accepter une preuve algébrique ou graphique lorsque le raisonnement fournit toutes les propriétés demandées.",
+    "Lorsque deux démarches prouvent le même résultat, créditer une seule fois le critère correspondant.",
+    "Isoler l’origine d’une erreur de calcul et examiner les étapes suivantes à partir de la valeur annoncée.",
+    "Relire manuellement une expression dont la notation effacée peut changer les points.",
+    "Conserver la différence entre une question sans réponse et un périmètre d’observation incomplet.",
+    "Additionner les unités retenues et appliquer la valeur de 0,25 point à la somme."
+  ],
+  "questions": [
+    {
+      "id": "1.1",
+      "max_unites": 6,
+      "criteres": [
+        {
+          "id": "1.1.1",
+          "max_unites": 2,
+          "attendu": "Dériver f pour obtenir f′(x)=−2x."
+        },
+        {
+          "id": "1.1.2",
+          "max_unites": 1,
+          "attendu": "Observer que x est positif sur [1,2]."
+        },
+        {
+          "id": "1.1.3",
+          "max_unites": 1,
+          "attendu": "Établir le signe strictement négatif de la dérivée."
+        },
+        {
+          "id": "1.1.4",
+          "max_unites": 1,
+          "attendu": "En déduire la décroissance stricte sur l’intervalle."
+        },
+        {
+          "id": "1.1.5",
+          "max_unites": 1,
+          "attendu": "Calculer f(1)=2 et f(2)=−1."
+        }
+      ]
+    },
+    {
+      "id": "1.2",
+      "max_unites": 6,
+      "criteres": [
+        {
+          "id": "1.2.1",
+          "max_unites": 1,
+          "attendu": "Rappeler la continuité d’un polynôme."
+        },
+        {
+          "id": "1.2.2",
+          "max_unites": 1,
+          "attendu": "Situer zéro entre les valeurs de f aux deux bornes."
+        },
+        {
+          "id": "1.2.3",
+          "max_unites": 2,
+          "attendu": "Utiliser le théorème des valeurs intermédiaires pour établir l’existence d’un zéro intérieur."
+        },
+        {
+          "id": "1.2.4",
+          "max_unites": 2,
+          "attendu": "Conclure à l’unicité grâce à la décroissance stricte."
+        }
+      ]
+    },
+    {
+      "id": "1.3",
+      "max_unites": 4,
+      "criteres": [
+        {
+          "id": "1.3.1",
+          "max_unites": 1,
+          "attendu": "Calculer le carré de 1,73 puis obtenir f(1,73)=0,0071."
+        },
+        {
+          "id": "1.3.2",
+          "max_unites": 1,
+          "attendu": "Évaluer f(1,74)=−0,0276."
+        },
+        {
+          "id": "1.3.3",
+          "max_unites": 1,
+          "attendu": "Déduire que le zéro se situe entre 1,73 et 1,74."
+        },
+        {
+          "id": "1.3.4",
+          "max_unites": 1,
+          "attendu": "Calculer l’amplitude 0,01 de cet encadrement."
+        }
+      ]
+    },
+    {
+      "id": "2.1",
+      "max_unites": 8,
+      "criteres": [
+        {
+          "id": "2.1.1",
+          "max_unites": 2,
+          "attendu": "Calculer p′(x)=3x²−12."
+        },
+        {
+          "id": "2.1.2",
+          "max_unites": 2,
+          "attendu": "Donner les deux racines de la dérivée (1 unité pour −2, 1 pour 2)."
+        },
+        {
+          "id": "2.1.3",
+          "max_unites": 2,
+          "attendu": "Dresser le tableau de variations (1 unité pour la décroissance centrale, 1 pour la croissance des deux branches extérieures)."
+        },
+        {
+          "id": "2.1.4",
+          "max_unites": 1,
+          "attendu": "Trouver les valeurs aux extrema locaux, 19 et −13."
+        },
+        {
+          "id": "2.1.5",
+          "max_unites": 1,
+          "attendu": "Déterminer les deux limites infinies de p à partir du terme en x³."
+        }
+      ]
+    },
+    {
+      "id": "2.2",
+      "max_unites": 16,
+      "criteres": [
+        {
+          "id": "2.2.1",
+          "max_unites": 1,
+          "attendu": "Justifier la continuité de p sur la droite réelle."
+        },
+        {
+          "id": "2.2.2",
+          "max_unites": 2,
+          "attendu": "Évaluer p aux bornes gauches (1 unité pour p(−4)=−13, 1 pour p(−2)=19)."
+        },
+        {
+          "id": "2.2.3",
+          "max_unites": 2,
+          "attendu": "Évaluer p aux bornes centrales (1 unité pour p(0)=3, 1 pour p(1)=−8)."
+        },
+        {
+          "id": "2.2.4",
+          "max_unites": 2,
+          "attendu": "Évaluer p aux bornes droites (1 unité pour p(2)=−13, 1 pour p(4)=19)."
+        },
+        {
+          "id": "2.2.5",
+          "max_unites": 2,
+          "attendu": "Localiser un zéro dans ]−4,−2[ (1 unité pour le changement de signe, 1 pour l’application du théorème des valeurs intermédiaires)."
+        },
+        {
+          "id": "2.2.6",
+          "max_unites": 2,
+          "attendu": "Étudier le zéro de ]0,1[ (1 unité pour le repérage de la branche centrale, 1 pour un argument d’unicité sur cette branche)."
+        },
+        {
+          "id": "2.2.7",
+          "max_unites": 2,
+          "attendu": "Localiser le zéro de ]2,4[ (1 unité pour le changement de signe, 1 pour l’argument d’existence)."
+        },
+        {
+          "id": "2.2.8",
+          "max_unites": 2,
+          "attendu": "Compléter la preuve de dénombrement (1 unité pour l’unicité sur la branche gauche, 1 pour celle sur la branche droite)."
+        },
+        {
+          "id": "2.2.9",
+          "max_unites": 1,
+          "attendu": "Exclure tout zéro supplémentaire à l’aide des trois intervalles de monotonie."
+        }
+      ]
+    },
+    {
+      "id": "2.3a",
+      "max_unites": 4,
+      "criteres": [
+        {
+          "id": "2.3a.1",
+          "max_unites": 1,
+          "attendu": "Choisir [0,1] comme intervalle de départ pour une dichotomie."
+        },
+        {
+          "id": "2.3a.2",
+          "max_unites": 1,
+          "attendu": "Calculer son milieu 0,5."
+        },
+        {
+          "id": "2.3a.3",
+          "max_unites": 1,
+          "attendu": "Obtenir p(0,5)=−2,875."
+        },
+        {
+          "id": "2.3a.4",
+          "max_unites": 1,
+          "attendu": "Retenir l’intervalle fermé de bornes zéro et un demi."
+        }
+      ]
+    },
+    {
+      "id": "2.3b",
+      "max_unites": 4,
+      "criteres": [
+        {
+          "id": "2.3b.1",
+          "max_unites": 2,
+          "attendu": "Effectuer la seconde étape (1 unité pour le milieu 0,25, 1 pour p(0,25)=0,015625)."
+        },
+        {
+          "id": "2.3b.2",
+          "max_unites": 2,
+          "attendu": "Rendre l’encadrement obtenu (1 unité pour 0,25 < racine < 0,5, 1 pour sa largeur 0,25)."
+        }
+      ]
+    },
+    {
+      "id": "3.1",
+      "max_unites": 10,
+      "criteres": [
+        {
+          "id": "3.1.1",
+          "max_unites": 1,
+          "attendu": "Donner le domaine de g, la droite réelle."
+        },
+        {
+          "id": "3.1.2",
+          "max_unites": 2,
+          "attendu": "Établir que la pente de g est 1/3 et que g est strictement croissante."
+        },
+        {
+          "id": "3.1.3",
+          "max_unites": 1,
+          "attendu": "Calculer g(1)=5/3."
+        },
+        {
+          "id": "3.1.4",
+          "max_unites": 1,
+          "attendu": "Calculer g(2)=2."
+        },
+        {
+          "id": "3.1.5",
+          "max_unites": 1,
+          "attendu": "Situer 5/3 et 2 dans le segment [1,2]."
+        },
+        {
+          "id": "3.1.6",
+          "max_unites": 3,
+          "attendu": "Prouver la stabilité de [1,2] (1 unité pour encadrer par les images des extrémités, 1 pour comparer ces images aux bornes, 1 pour conclure à l’inclusion ou 3 pour une preuve directe complète par deux inégalités)."
+        },
+        {
+          "id": "3.1.7",
+          "max_unites": 1,
+          "attendu": "Appliquer la stabilité à l’image de u₀=1."
+        }
+      ]
+    },
+    {
+      "id": "3.2",
+      "max_unites": 10,
+      "criteres": [
+        {
+          "id": "3.2.1",
+          "max_unites": 1,
+          "attendu": "Identifier u₀=1 comme valeur initiale."
+        },
+        {
+          "id": "3.2.2",
+          "max_unites": 2,
+          "attendu": "Former les deux itérés suivants (1 unité pour u₁=5/3, 1 pour u₂=17/9)."
+        },
+        {
+          "id": "3.2.3",
+          "max_unites": 1,
+          "attendu": "Initialiser la propriété uₙ ∈ [1,2]."
+        },
+        {
+          "id": "3.2.4",
+          "max_unites": 3,
+          "attendu": "Construire l’hérédité (1 unité pour l’hypothèse au rang n, 1 pour l’application de g, 1 pour la conclusion au rang suivant)."
+        },
+        {
+          "id": "3.2.5",
+          "max_unites": 2,
+          "attendu": "Prouver la croissance de la suite (1 unité pour uₙ₊₁−uₙ=(4−2uₙ)/3, 1 pour son signe sur l’intervalle)."
+        },
+        {
+          "id": "3.2.6",
+          "max_unites": 1,
+          "attendu": "Conclure que 2 est un majorant valable à tout rang."
+        }
+      ]
+    },
+    {
+      "id": "3.3",
+      "max_unites": 12,
+      "criteres": [
+        {
+          "id": "3.3.1",
+          "max_unites": 3,
+          "attendu": "Justifier la convergence (1 unité pour la croissance et la majoration conjointes, puis 2 supplémentaires pour la déduction par le théorème des suites monotones)."
+        },
+        {
+          "id": "3.3.2",
+          "max_unites": 1,
+          "attendu": "Nommer L la limite de la suite."
+        },
+        {
+          "id": "3.3.3",
+          "max_unites": 1,
+          "attendu": "Reconnaître que la suite décalée a aussi pour limite L."
+        },
+        {
+          "id": "3.3.4",
+          "max_unites": 2,
+          "attendu": "Passer à la limite (1 unité pour la continuité de g, 1 pour l’égalité L=(L+4)/3)."
+        },
+        {
+          "id": "3.3.5",
+          "max_unites": 1,
+          "attendu": "Résoudre l’équation obtenue pour trouver L=2."
+        },
+        {
+          "id": "3.3.6",
+          "max_unites": 2,
+          "attendu": "Former les écarts à la limite (1 unité pour vₙ=2−uₙ, 1 pour vₙ₊₁=vₙ/3)."
+        },
+        {
+          "id": "3.3.7",
+          "max_unites": 2,
+          "attendu": "Donner la solution explicite (1 unité pour vₙ=(1/3)ⁿ, 1 pour uₙ=2−(1/3)ⁿ)."
+        }
+      ]
+    }
+  ],
+  "contrat_sortie": {
+    "copie_id": "code fictif de la copie d’essai",
+    "statut": "avancement de la lecture pédagogique",
+    "criteres": [
+      {
+        "id": "identifiant stable du critère",
+        "unites": "quantité autorisée ou valeur indéterminée",
+        "statut": "état de la décision proposée",
+        "page_pdf": "numéro affiché par la visionneuse de démonstration",
+        "preuve": "extrait pertinent de la zone relue",
+        "justification": "explication reliant l’attendu et l’extrait",
+        "erreur_source": "identifiant éventuel du calcul dont découle une erreur"
+      }
+    ],
+    "sous_totaux_unites": {
+      "1": "somme des unités de l’exercice 1",
+      "2": "somme des unités de l’exercice 2",
+      "3": "somme des unités de l’exercice 3"
+    },
+    "note_sur_20": "somme pondérée des décisions retenues",
+    "intervalle_sur_20": [
+      "borne si les unités en suspens ne sont pas acquises",
+      "borne si elles sont toutes acquises"
+    ],
+    "retour_eleve": "conseil fondé sur une étape observable"
+  }
+}

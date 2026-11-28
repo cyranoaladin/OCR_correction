@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light;
+  --atelier-font: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --atelier-mono: ui-monospace, "DejaVu Sans Mono", monospace;
+  --atelier-fond: #f4f5ef;
+  --atelier-carte: #fffefa;
+  --atelier-texte: #192e28;
+  --atelier-secondaire: #4f6259;
+  --atelier-ligne: #dce4db;
+  --atelier-controle: #798981;
+  --atelier-navigation: #132d29;
+  --atelier-accent: #17634f;
+  --atelier-accent-fort: #104b3d;
+  --atelier-accent-fond: #e7f3e9;
+  --atelier-info-fond: #e6f1ef;
+  --atelier-attention: #73432a;
+  --atelier-attention-fond: #fff3de;
+  --atelier-erreur: #8d312c;
+  --atelier-erreur-fond: #fff0eb;
+  --atelier-focus: #245fa6;
+  --atelier-focus-sombre: #ffd5a5;
+  --atelier-action: #17634f;
+  --atelier-action-survol: #104b3d;
+  --atelier-sur-action: #fff;
+  --atelier-inactif: #e9ede8;
+  --atelier-rayon: .55rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --atelier-fond: #111b18;
+    --atelier-carte: #1a2824;
+    --atelier-texte: #eef7f0;
+    --atelier-secondaire: #b2c9be;
+    --atelier-ligne: #344941;
+    --atelier-controle: #80968c;
+    --atelier-navigation: #0c1a17;
+    --atelier-accent: #9de0bf;
+    --atelier-accent-fort: #b6ebcf;
+    --atelier-accent-fond: #223e32;
+    --atelier-info-fond: #243a36;
+    --atelier-attention: #ffdda2;
+    --atelier-attention-fond: #48391f;
+    --atelier-erreur: #ffb5a9;
+    --atelier-erreur-fond: #482d2b;
+    --atelier-focus: #9ac6ff;
+    --atelier-action: #256b54;
+    --atelier-action-survol: #347e65;
+    --atelier-inactif: #293731;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

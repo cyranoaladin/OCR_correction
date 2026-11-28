@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block titre %}Revue de classe{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='revue.css') }}">
+  <script src="{{ url_for('static', filename='revue.js') }}" defer></script>
+{% endblock %}
+
+{% macro afficher_cellule(cellule) %}
+  <span class="revue-cellule" data-revue-etat="{{ cellule.etat }}">
+    {% if cellule.points is not none %}<strong>{{ cellule.points|pts }}</strong>{% endif %}
+    {% if cellule.etat == 'acquis' %}<span>Acquis</span>
+    {% elif cellule.etat == 'saisie' %}
+      {% if cellule.verrouillee %}<span class="revue-verrou"><span aria-hidden="true">V</span><span class="visually-hidden">Notation verrouillée</span></span>{% else %}<span>Brouillon</span>{% endif %}
+    {% elif cellule.etat == 'attente' %}<span>+{{ cellule.hausse|pts }} proposé, à décider</span>
+    {% elif cellule.etat == 'alteree' %}<span>Altérée</span>
+    {% elif cellule.etat == 'a_corriger' %}<span>À corriger</span>
+    {% else %}<span>Non renseigné</span>{% endif %}
+  </span>
+{% endmacro %}
+
+{% macro colonne(cle, libelle, question_cible, plafond=none) %}
+  {% set actives = tri == cle %}
+  {% set prochain = 'asc' if actives and ordre == 'desc' else 'desc' if actives else 'asc' %}
+  <th scope="col"{% if cle == 'q:' ~ question %} class="revue-question-active"{% endif %}{% if actives %} aria-sort="{{ 'ascending' if ordre == 'asc' else 'descending' }}"{% endif %}>
+    <a href="{{ url_for('revue_classe', question=question_cible, copies=selection, tri=cle, ordre=prochain, _anchor='revue-matrice-titre') }}" aria-label="Trier par {{ libelle }}">{{ libelle }}{% if actives %}<span aria-hidden="true">{{ ' ↑' if ordre == 'asc' else ' ↓' }}</span>{% endif %}</a>
+    {% if plafond is not none %}<span class="revue-maximum">sur {{ plafond|pts }}</span>{% endif %}
+  </th>
+{% endmacro %}
+
+{% block corps %}
+<header class="page-heading">
+  <div>
+    <h1>Revue de classe</h1>
+    <p class="intro">{{ lignes|length }} {{ 'copie' if lignes|length == 1 else 'copies' }} · Points par question</p>
+  </div>
+</header>
+{% if journal %}<div class="notice notice-error" role="alert"><strong>Journal du circuit altéré</strong><p>{{ journal|join(' · ') }}</p></div>{% endif %}
+{% if lignes and questions %}
+  <form class="panel panel-padded revue-form" method="get" action="{{ url_for('revue_classe', _anchor='revue-comparaison-titre') }}" data-comparer-copies>
+    {% if file_active %}<input type="hidden" name="etat" value="{{ file_active }}">{% endif %}
+    <input type="hidden" name="tri" value="{{ tri }}">
+    <input type="hidden" name="ordre" value="{{ ordre }}">
+    <label>Question
+      <select name="question">
+        {% for q in questions %}<option value="{{ q }}"{% if q == question %} selected{% endif %}>{{ q }}</option>{% endfor %}
+      </select>
+    </label>
+    <fieldset aria-describedby="limite-comparaison">
+      <legend>Copies à comparer</legend>
+      <p id="limite-comparaison" class="muted" role="status" data-compteur-comparaison>Choisissez de deux à six copies.</p>
+      <div class="revue-selection">
+        {% for ligne in lignes %}<label><input type="checkbox" name="copies" value="{{ ligne.copie }}"{% if ligne.copie in selection %} checked{% endif %}> <span>{{ ligne.copie }}{% if ligne.nom %} · {{ ligne.nom }}{% endif %}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <button type="submit">Afficher la comparaison</button>
+  </form>
+{% endif %}
+
+{% if comparaison %}
+  <section class="revue-comparaison" data-revue-comparaison aria-labelledby="revue-comparaison-titre">
+    <h2 id="revue-comparaison-titre">Comparer les copies pour la question {{ question }}</h2>
+    <div class="revue-scans{% if comparaison|length > 2 %} revue-scans-plusieurs{% endif %}">
+      {% for fiche in comparaison %}
+        {% set copie = fiche.copie %}
+        {% set pages = fiche.pages %}
+        <article class="panel revue-fiche" data-revue-copie="{{ copie }}" aria-labelledby="revue-copie-{{ copie }}">
+          <header class="panel-heading">
+            <h3 id="revue-copie-{{ copie }}"><a href="{{ url_for('copie', copie=copie) }}">Copie {{ copie }}</a>{% if fiche.nom %} · {{ fiche.nom }}{% endif %}</h3>
+            {{ afficher_cellule(fiche.cellule) }}
+            {% if fiche.anomalie %}<p class="status-detail">{{ fiche.anomalie }}</p>{% endif %}
+          </header>
+          {% if pages %}{% include "visionneuse.html" %}{% else %}<p class="panel-padded">Aucun scan disponible pour cette copie.</p>{% endif %}
+          {% if fiche.harmonisation %}
+            <footer class="panel-padded"><a class="button button-secondary" href="{{ fiche.harmonisation }}">Harmoniser depuis {{ copie }}</a></footer>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% elif selection|length == 1 %}<p class="notice">Sélectionnez une deuxième copie pour afficher la comparaison.</p>
+{% endif %}
+
+{% if lignes and questions %}
+  <section class="panel revue-matrice" aria-labelledby="revue-matrice-titre">
+    <div class="panel-heading"><h2 id="revue-matrice-titre">Matrice des points</h2><p class="revue-legende"><strong>V</strong> Saisie verrouillée</p></div>
+    <div class="table-scroll" tabindex="0" role="region" aria-labelledby="revue-matrice-titre">
+      <table data-revue-matrice>
+        <thead>
+          <tr>
+            {{ colonne('copie', 'Copie', question) }}
+            {% for q, plafond_question in questions.items() %}{{ colonne('q:' ~ q, q, q, plafond_question) }}{% endfor %}
+            {{ colonne('total', 'Total', question, maximum) }}
+          </tr>
+        </thead>
+        <tbody>
+          {% for ligne in lignes %}
+            <tr data-revue-ligne="{{ ligne.copie }}">
+              <th scope="row">
+                <a href="{{ url_for('copie', copie=ligne.copie) }}">{{ ligne.copie }}</a>
+                {% if ligne.nom %}<span class="revue-nom">{{ ligne.nom }}</span>{% endif %}
+                {% if ligne.anomalie %}<span class="status-detail">{{ ligne.anomalie }}</span>{% endif %}
+              </th>
+              {% for q in questions %}
+                <td data-revue-question="{{ q }}"{% if q == question %} class="revue-question-active"{% endif %}>{{ afficher_cellule(ligne.cellules[q]) }}</td>
+              {% endfor %}
+              <td data-revue-total="{{ ligne.total if ligne.total is not none else '' }}">
+                {% if ligne.total is not none %}<strong>{{ ligne.total|pts }}</strong>{% if ligne.provisoire %}<span class="revue-maximum">Provisoire</span>{% endif %}
+                {% else %}<span aria-label="Total indisponible">—</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <p class="panel panel-padded empty-state">{{ 'Aucune copie dans cette évaluation.' if not lignes else 'Aucune question dans ce barème.' }}</p>
+{% endif %}
+{% endblock %}

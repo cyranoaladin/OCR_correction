@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "repere_scan.html" import lien_scan %}
+{% block titre %}Aperçu élève {{ copie }}{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='retours.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='impression.css') }}" media="print">
+  <script src="{{ url_for('static', filename='impression.js') }}" defer></script>
+{% endblock %}
+{% block corps %}
+<nav class="page-back" aria-label="Retour"><a href="{{ url_for('bilan', copie=copie) }}">← Retour au bilan du professeur</a></nav>
+<header class="page-heading">
+  <div><h1>Aperçu élève</h1><p class="intro">Copie {{ copie }} · Restitution avant publication</p></div>
+  {% if statut %}<p class="status {{ 'status-success' if trace.complet else 'status-warning' }}">{{ statut }}</p>{% endif %}
+</header>
+{% if blocage %}
+  <div class="notice notice-warning" role="status">
+    <p>Terminez l’arbitrage pour afficher la restitution.</p><p>{{ blocage }}</p>
+  </div>
+{% else %}
+  {% if erreur_bilan %}<p class="notice notice-error" role="alert">{{ erreur_bilan }}</p>{% endif %}
+  <section class="panel panel-padded grade-overview restitution-summary" aria-label="Note de la copie">
+    <dl><div class="final-grade"><dt>Ta note</dt><dd>{{ note.note_sur_20|note }} <span>/ 20</span></dd></div></dl>
+    {% if pages %}<a class="button button-secondary" href="#scan-restitution">Voir le scan</a>{% endif %}
+    {% if not demo %}<button class="button-secondary" type="button" data-imprimer hidden>Imprimer l’aperçu élève</button>{% endif %}
+  </section>
+  <div class="workbench restitution-workbench">
+    <div class="workbench-content">
+      {% if bilan and bilan.appreciation %}
+        <section class="panel panel-padded restitution-appreciation" aria-labelledby="restitution-appreciation">
+          <h2 id="restitution-appreciation">Appréciation</h2><p>{{ bilan.appreciation }}</p>
+        </section>
+      {% endif %}
+      {% if bilan %}
+        {% for titre, items in [('Tes réussites', bilan.reussites), ('Tes priorités', bilan.priorites), ('Pour progresser', bilan.plan_de_travail)] %}
+          {% if items %}
+            <section class="panel panel-padded">
+              <h2>{{ titre }}</h2>
+              <ul class="feedback-list">
+                {% for action in items %}
+                  {% set texte = (action.texte or action.conseil) if action is mapping else action %}
+                  {% if texte is string and texte %}<li>{{ texte }}</li>{% endif %}
+                {% endfor %}
+              </ul>
+            </section>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      <section class="panel" aria-labelledby="restitution-questions">
+        <div class="panel-heading"><h2 id="restitution-questions">Points et retours par question</h2></div>
+        <div class="table-scroll">
+          <table class="grading-table">
+            <thead><tr><th scope="col">Question</th><th scope="col" class="numeric">Points</th><th scope="col">Retour</th></tr></thead>
+            <tbody>
+              {% for question in questions %}
+                <tr><th scope="row">{{ question.id }}</th>
+                  <td class="numeric nowrap"><strong>{{ question.points|pts }}</strong> / {{ question.maximum|pts }}</td>
+                  <td>{{ question.retour if question.retour is string and question.retour else '—' }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {% if bilan and bilan.annotations %}
+        <section class="panel panel-padded">
+          <h2>Annotations sur ta copie</h2>
+          <ul class="feedback-list">
+            {% for annotation in bilan.annotations %}
+              {% if annotation.texte is string and annotation.texte %}
+                <li>
+                  {% if annotation.page is integer %}<span class="annotation-ref">Page {{ annotation.page }}</span>{% endif %}
+                  {{ lien_scan(copie, annotation.page, pages, 'Voir le repère', y_pct=annotation.y_pct) }}
+                  <p>{{ annotation.texte }}</p>
+                </li>
+              {% endif %}
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+      {% if trace.complet %}
+        <section class="panel panel-padded">
+          <h2>Comment ta copie a été corrigée</h2>
+          <ol class="feedback-list">
+            <li>La copie a été corrigée le {{ trace.saisie_professeur|jour }}.</li>
+            {% if trace.get('verification_ia_realisee', true) %}<li>Les points ont été comparés à la vérification IA le {{ trace.verification_ia|jour }}.
+              {% if trace.hausses_acceptees %}Des points supplémentaires ont été accordés sur {{ trace.hausses_acceptees }} {% if trace.hausses_acceptees == 1 %}question{% else %}questions{% endif %}.{% endif %}
+              {% if trace.points_ajoutes_sur_20 > 0 %}Cela représente +{{ trace.points_ajoutes_sur_20|note }} sur 20.{% endif %}
+            </li>{% else %}<li>La note repose sur la correction du professeur.</li>{% endif %}
+            <li>Le bilan a été validé le {{ trace.validation_bilan|jour }}.</li>
+          </ol>
+        </section>
+      {% endif %}
+    </div>
+    {% with scan_ancre = 'scan-restitution' %}{% include "visionneuse.html" %}{% endwith %}
+  </div>
+{% endif %}
+{% endblock %}

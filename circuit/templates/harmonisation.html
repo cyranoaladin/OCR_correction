@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block titre %}Rectification des points{% endblock %}
+{% block corps %}
+<div class="narrow action-workspace">
+  {% if source %}<nav class="page-back" aria-label="Retour"><a href="{{ url_for('arbitrage' if origine == 'arbitrage' else 'bilan', copie=source) }}">← Copie {{ source }}</a></nav>{% endif %}
+  <header class="page-heading">
+    <div>
+      <h1>{% if origine == 'arbitrage' %}Harmoniser la hausse{% else %}Rectifier les points{% endif %}</h1>
+      {% if source %}<p class="intro">Copie de référence {{ source }}{% if question %} · Question {{ question }}{% endif %}</p>{% endif %}
+    </div>
+  </header>
+  {% if erreur %}<p class="notice notice-error" role="alert">{{ erreur }}</p>{% endif %}
+  {% if apercu %}
+    <section class="panel" aria-labelledby="apercu-heading">
+      <div class="panel-heading"><h2 id="apercu-heading">Aperçu de la rectification</h2><p>Question {{ apercu.question }} · {{ apercu.motif }}</p><p>La copie de référence obtient {{ apercu.points_source|pts }} pour cette question.</p></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Copie</th><th scope="col" class="numeric">Points acquis</th><th scope="col" class="numeric">Score cible</th><th scope="col" class="numeric">Crédit à reporter</th><th scope="col" class="numeric">Résultat</th></tr></thead>
+          <tbody>
+            {% for identifiant, ligne in apercu.cibles.items() %}
+              <tr><th scope="row"><span class="copy-number">{{ identifiant }}</span><a class="scan-link" href="{{ url_for('copie', copie=identifiant) }}" target="_blank" rel="noopener" aria-label="Voir le scan de la copie {{ identifiant }} dans un nouvel onglet">Voir le scan</a></th><td class="numeric">{{ ligne.acquis|pts }}</td><td class="numeric">{{ ligne.cible|pts }}{% if ligne.depasse_source %}<span class="status-detail">Au-dessus de la référence</span>{% endif %}</td><td class="numeric">{% if ligne.credit %}<strong>+{{ ligne.credit|pts }}</strong>{% else %}<span class="muted">Déjà acquis</span>{% endif %}</td><td class="numeric"><strong>{{ ligne.resultat|pts }}</strong></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form class="form-actions" method="post" action="{{ url_for('harmonisation') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="source" value="{{ apercu.source }}">
+        <input type="hidden" name="origine" value="{{ apercu.origine }}">
+        <input type="hidden" name="question" value="{{ apercu.question }}">
+        <input type="hidden" name="motif" value="{{ apercu.motif }}">
+        <input type="hidden" name="revision" value="{{ apercu.revision }}">
+        {% for identifiant, ligne in apercu.cibles.items() %}
+          <input type="hidden" name="cibles" value="{{ identifiant }}">
+          <input type="hidden" name="points_{{ identifiant }}" value="{{ ligne.cible|pts }}">
+        {% endfor %}
+        {% if apercu.cibles.values()|selectattr('depasse_source')|list %}
+          <label><input type="checkbox" name="depassement_confirme" value="oui" required{% if demo %} disabled{% endif %}> Je confirme le dépassement du score de la copie de référence.</label>
+        {% endif %}
+        <button class="primary" type="submit" name="action" value="confirmer"{% if demo %} disabled{% endif %}>Confirmer la rectification</button>
+      </form>
+    </section>
+  {% endif %}
+  {% if origine != 'arbitrage' %}
+    <form class="panel panel-padded question-picker" method="get" action="{{ url_for('harmonisation') }}">
+      <input type="hidden" name="source" value="{{ source }}">
+      <input type="hidden" name="origine" value="{{ origine }}">
+      {% if file_active %}<input type="hidden" name="etat" value="{{ file_active }}">{% endif %}
+      <label>Question à réexaminer
+        <select name="question" required>
+          <option value="">Choisir une question</option>
+          {% for identifiant in questions %}<option value="{{ identifiant }}"{% if identifiant == question %} selected{% endif %}>{{ identifiant }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="button-secondary">Afficher les points acquis</button>
+    </form>
+  {% endif %}
+  {% if question and question in questions %}
+    {% if apercu %}<details class="panel edit-harmony"><summary>Modifier les cibles ou le motif</summary>{% else %}<section class="panel" aria-labelledby="cibles-heading"><div class="panel-heading"><h2 id="cibles-heading">Copies vérifiées</h2><p>Sélectionnez les copies concernées et indiquez le score total dû à chacune pour cette question.</p></div>{% endif %}
+      <form method="post" action="{{ url_for('harmonisation') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="source" value="{{ source }}">
+        <input type="hidden" name="origine" value="{{ origine }}">
+        <input type="hidden" name="question" value="{{ question }}">
+        <div class="table-scroll">
+          <table class="harmony-table">
+            <thead><tr><th scope="col">Copie</th><th scope="col" class="numeric">Points acquis</th><th scope="col">Score cible sur {{ questions[question]|pts }}</th></tr></thead>
+            <tbody>
+              {% for ligne in copies_cibles %}
+                <tr>
+                  <th scope="row">
+                    <label class="target-copy"><input type="checkbox" name="cibles" value="{{ ligne.copie }}"{% if ligne.copie in cibles %} checked{% endif %}{% if demo or ligne.points_acquis is none %} disabled{% endif %}><span class="copy-number">{{ ligne.copie }}</span> {% if ligne.nom %}<span>{{ ligne.nom }}</span>{% endif %}</label>
+                    <a class="scan-link" href="{{ url_for('copie', copie=ligne.copie) }}" target="_blank" rel="noopener" aria-label="Voir le scan de la copie {{ ligne.copie }} dans un nouvel onglet">Voir le scan</a>
+                    {% if ligne.cause %}<span class="status-detail">{{ ligne.cause }}</span>{% endif %}
+                  </th>
+                  <td class="numeric">{% if ligne.points_acquis is not none %}{{ ligne.points_acquis|pts }}{% else %}<span class="muted">—</span>{% endif %}</td>
+                  <td><label class="visually-hidden" for="cible-{{ ligne.copie }}">Score cible pour {{ ligne.copie }}</label><input type="text" id="cible-{{ ligne.copie }}" inputmode="decimal" name="points_{{ ligne.copie }}" value="{{ valeurs.get(ligne.copie, '') }}"{% if demo or ligne.points_acquis is none %} disabled{% endif %}></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="harmony-actions">
+          <label>Motif commun <input type="text" name="motif" value="{{ motif }}" required{% if demo %} disabled{% endif %}></label>
+          <button type="submit" name="action" value="apercu"{% if demo %} disabled{% endif %}>Afficher l’aperçu</button>
+        </div>
+      </form>
+    {% if apercu %}</details>{% else %}</section>{% endif %}
+  {% endif %}
+  {% if historique %}
+    <section class="panel panel-padded" aria-labelledby="harmonisations-enregistrees">
+      <h2 id="harmonisations-enregistrees">Harmonisations enregistrées</h2>
+      {% for acte in historique|reverse %}
+        <details class="edit-harmony">
+          <summary>Question {{ acte.question }} · {{ acte.cibles.keys()|join(', ') }}</summary>
+          <p>{{ acte.motif }}</p>
+          <form class="form-actions" method="post" action="{{ url_for('annuler_harmonisation') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="source" value="{{ source }}">
+            <input type="hidden" name="harmonisation" value="{{ acte.id }}">
+            <label>Motif d’annulation <input type="text" name="motif" required></label>
+            <button class="button-secondary" type="submit">Annuler cette harmonisation</button>
+          </form>
+        </details>
+      {% endfor %}
+    </section>
+  {% endif %}
+</div>
+{% endblock %}

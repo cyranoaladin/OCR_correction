@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% from "bareme_question.html" import lien_bareme, attendu_bareme %}
+{% block titre %}Copie {{ copie }}{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='poste.css') }}">
+  {% if not demo and not verrouillee %}<script src="{{ url_for('static', filename='notation.js') }}" defer></script>{% endif %}
+{% endblock %}
+{% block corps %}
+{% set code = etat.code if etat is defined else '' %}
+{% set poste_etape = 'bilan' if code in ('bilan_a_relire', 'revision_a_valider', 'bilan_valide') else ('arbitrage' if confrontation else ('verification' if verrouillee else 'notation')) %}
+{% include "navigation_copie.html" %}
+<header class="page-heading poste-heading">
+  <div><h1>Copie {{ copie }}{% if nom %}<span class="heading-name">{{ nom }}</span>{% endif %}</h1></div>
+  {% if verrouillee %}
+    <span class="status status-success">Verrouillée</span>
+  {% elif not demo %}
+    <span class="status{% if brouillon_modifie %} status-warning{% endif %}" role="status" data-brouillon-etat
+          data-brouillon-modifie="{{ 'true' if brouillon_modifie else 'false' }}">{% if brouillon_modifie %}Saisie non enregistrée{% elif saisie %}Brouillon enregistré{% if heure_enregistrement %} à {{ heure_enregistrement }}{% endif %}{% else %}Saisie à compléter{% endif %}</span>
+  {% elif saisie %}
+    <span class="status">Brouillon</span>
+  {% endif %}
+</header>
+{% if pages %}
+  <a class="poste-raccourci" href="#poste-contenu">{{ 'Accéder au bilan' if poste_etape == 'bilan' else ('Accéder à la vérification' if verrouillee else 'Accéder à la notation') }}</a>
+{% endif %}
+{% if demo %}
+  <p class="notice demo-note">{% if not verrouillee %}Le professeur lit la copie et saisit les points par question, puis verrouille sa notation.{% elif not confrontation %}La notation du professeur est verrouillée et datée. L’IA peut maintenant corriger la copie sans recevoir ses points.{% else %}La notation du professeur a été verrouillée avant la vérification de l’IA. La suite figure dans la page de confrontation.{% endif %}</p>
+{% endif %}
+<div class="workbench poste-workbench">
+  {% include "visionneuse.html" %}
+  <div class="workbench-content" id="poste-contenu">
+    {% set maximum_total = maximum_unites if maximum_unites is defined else questions.values()|sum %}
+    {% if verrouillee %}
+      <section class="panel panel-padded poste-suite" aria-labelledby="verification-heading">
+        {% if poste_etape == 'bilan' %}
+          <h2 id="verification-heading">Note finale et bilan</h2>
+          <div class="poste-suite-actions">
+            <a class="button primary" href="{{ url_for('bilan', copie=copie) }}">Ouvrir le bilan</a>
+            {% if confrontation.empreinte_correction_ia is not none %}<a class="button button-secondary" href="{{ url_for('arbitrage', copie=copie) }}">Revoir les arbitrages</a>{% endif %}
+          </div>
+        {% elif confrontation %}
+          <h2 id="verification-heading">Vérification IA</h2>
+          <p><a class="button" href="{{ url_for('arbitrage', copie=copie) }}">Voir la vérification IA et les hausses proposées</a></p>
+        {% else %}
+          <h2 id="verification-heading">Vérification IA</h2>
+          {% if code == 'verification_refusee' %}
+            <p class="notice notice-error"><strong>Fichier de correction refusé.</strong>{% if etat.cause %} {{ etat.cause }}{% endif %}</p>
+          {% elif code == 'verification_disponible' %}
+            <p>Le fichier de correction est disponible. Vous pouvez le confronter à vos points.</p>
+          {% elif atelier_id %}
+            <p>Préparez l’envoi à l’aveugle avec les scans masqués et les pièces approuvées.</p>
+          {% else %}
+            <p>Quand la correction de cette copie par l’IA est faite, comparez-la à vos points.</p>
+          {% endif %}
+          <div class="poste-suite-actions">
+            {% if atelier_id %}
+              <a class="button{% if code != 'verification_disponible' %} primary{% endif %}" data-circuit-verification href="/#/evaluations/{{ atelier_id }}/circuit?copie={{ copie|urlencode }}&amp;verification=directe{% if file_active %}&amp;etat={{ file_active|urlencode }}{% endif %}">{{ 'Suivi de la vérification' if code == 'verification_disponible' else 'Préparer la vérification IA' }}</a>
+            {% elif circuit_autonome and not demo %}
+              <a class="button button-secondary" href="{{ url_for('fiche_verification', copie=copie) }}" aria-describedby="fiche-verification-aide">Télécharger la fiche IA</a>
+            {% endif %}
+            <form method="post" action="{{ url_for('verifier', copie=copie) }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              {% if etat.revision_verification %}<input type="hidden" name="revision_verification" value="{{ etat.revision_verification }}">{% endif %}
+              <button class="primary" type="submit"{% if demo or code in ('attente_ia', 'verification_refusee') %} disabled{% endif %}>Confronter à la vérification IA</button>
+            </form>
+          </div>
+          {% if circuit_autonome and not demo and not atelier_id %}<p class="muted poste-aide" id="fiche-verification-aide">Joignez la fiche aux scans masqués, au sujet et au barème pour la vérification à l’aveugle.</p>{% endif %}
+          {% if renoncement_possible %}
+            <details class="poste-aide">
+              <summary>Terminer sans vérification IA</summary>
+              <p>Le bilan reprendra les points verrouillés. Le motif sera conservé dans le journal du professeur.</p>
+              <form method="post" action="{{ url_for('renoncer_verification', copie=copie) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <label>Motif <textarea name="motif" minlength="8" rows="2" required></textarea></label>
+                <button type="submit" class="button-secondary">Confirmer et ouvrir le bilan</button>
+              </form>
+            </details>
+          {% endif %}
+        {% endif %}
+      </section>
+      <section class="panel poste-notation" aria-labelledby="notation-heading">
+        <div class="panel-heading poste-sous-titre">
+          <h2 id="notation-heading">Notation du professeur</h2>
+          <p class="poste-total-fixe"><strong>{{ saisie.points.values()|sum|pts }}</strong> / {{ maximum_total|pts }}</p>
+        </div>
+        <div class="table-scroll">
+          <table class="grading-table">
+            <thead><tr><th scope="col">Question</th><th scope="col" class="numeric">Points</th><th scope="col">Commentaire</th></tr></thead>
+            <tbody>
+              {% for q, maximum in questions.items() %}
+                <tr id="question-{{ q }}" data-question-circuit="{{ q }}">
+                  <th scope="row">{{ q }}{% if q in bareme_questions %}{{ lien_bareme(q) }}{% endif %}</th>
+                  <td class="numeric nowrap"><strong>{{ saisie.points[q]|pts }}</strong> <span class="muted">/ {{ maximum|pts }}</span></td>
+                  <td>{{ saisie.commentaires.get(q, '') }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% else %}
+      <section class="panel poste-notation" aria-labelledby="notation-heading">
+        <div class="panel-heading"><h2 id="notation-heading">Notation par question</h2><p>Les commentaires restent sur votre poste.</p></div>
+        {% if conflit %}
+          <div class="notice notice-error form-notice" role="alert">
+            <p>{{ conflit }}</p>
+            <a href="{{ url_for('copie', copie=copie) }}" target="_blank" rel="noopener">Consulter le brouillon enregistré</a>
+          </div>
+        {% elif erreurs %}<p class="notice notice-error form-notice" role="alert">Les points valides sont enregistrés. Reprenez les champs signalés pour verrouiller.</p>{% endif %}
+        <form method="post" action="{{ url_for('saisie', copie=copie) }}" data-grade-form
+              data-step="{{ pas_points|default(0.25) }}" data-step-exact="{{ pas_exact|default('1/4') }}"
+              {% if not demo %}data-brouillon-url="{{ url_for('brouillon', copie=copie) }}"{% endif %} autocomplete="off">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="revision" value="{{ revision_brouillon }}">
+          <div class="grade-summary">
+            <span><strong data-score-count>{{ renseignees if renseignees is defined else (saisie.points|length if saisie else 0) }}</strong> / {{ questions|length }} questions renseignées</span>
+            <span>Total <strong data-score-total>{{ (total_unites if total_unites is defined else (saisie.points.values()|sum if saisie else 0))|pts }}</strong> / {{ maximum_total|pts }}</span>
+          </div>
+          <span class="visually-hidden" role="status" data-annonce-notation></span>
+          <p class="notice notice-error form-notice" role="alert" data-alerte-brouillon hidden><span data-alerte-brouillon-texte></span>
+            <a href="{{ url_for('copie', copie=copie) }}" target="_blank" rel="noopener" data-relecture-brouillon hidden>Consulter le brouillon enregistré</a>
+          </p>
+          <div class="notation-questions">
+            <div class="table-scroll">
+              <table class="grading-table input-table">
+                <thead><tr><th scope="col">Question</th><th scope="col">Points</th></tr></thead>
+                <tbody>
+                  {% set premiere_erreur = erreurs|first if erreurs else '' %}
+                  {% for q, maximum in questions.items() %}
+                    {% set erreur = erreurs.get(q) if erreurs is defined else '' %}
+                    <tr id="question-{{ q }}" data-question-circuit="{{ q }}">
+                      <th scope="row">{{ q }}{% if q in bareme_questions %}{{ lien_bareme(q, hors_tab=true) }}{% endif %}</th>
+                      <td class="points-cell">
+                        <label class="visually-hidden" for="points-{{ q }}">Points pour {{ q }}</label>
+                        <div class="points-field">
+                          <input id="points-{{ q }}" type="text" inputmode="decimal" name="points_{{ q }}" data-max-units="{{ maximum }}"
+                                 placeholder="0–{{ maximum|pts }}" value="{{ valeurs.get(q, '') if valeurs is defined else (saisie.points[q]|pts if saisie and q in saisie.points else '') }}"
+                                 aria-describedby="max-{{ q }}{% if erreur %} erreur-{{ q }}{% endif %}"{% if erreur %} aria-invalid="true"{% endif %}{% if q == premiere_erreur %} autofocus{% endif %}{% if demo %} disabled{% endif %}>
+                          <span class="muted nowrap" id="max-{{ q }}"><span class="visually-hidden">Maximum </span>/ {{ maximum|pts }}</span>
+                        </div>
+                        <span class="field-error" id="erreur-{{ q }}" data-erreur-notation{% if not erreur %} hidden{% endif %}>{{ erreur or '' }}</span>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <section class="notation-appui" data-notation-appui aria-label="Barème et commentaires">
+              <label data-choix-notation hidden>Question à consulter ou commenter
+                <select data-choix-question{% if demo %} disabled{% endif %}>{% for q in questions %}<option value="{{ q }}">{{ q }}</option>{% endfor %}</select>
+              </label>
+              {% for q in questions %}
+                <div class="notation-contexte" data-appui-question="{{ q }}">
+                  {% if q in bareme_questions %}{{ attendu_bareme(bareme_questions[q]) }}{% endif %}
+                  <label for="commentaire-{{ q }}">Commentaire pour {{ q }}</label>
+                  <textarea id="commentaire-{{ q }}" name="commentaire_{{ q }}" rows="1"{% if demo %} disabled{% endif %}>{{ commentaires.get(q, '') if commentaires is defined else (saisie.commentaires.get(q, '') if saisie else '') }}</textarea>
+                </div>
+              {% endfor %}
+            </section>
+          </div>
+          <div class="form-actions poste-actions-notation">
+            {% set manquantes = questions|length - (renseignees|default(0)) %}
+            <p id="notation-restant" data-restant>{% if manquantes > 0 %}{{ manquantes }} {{ 'question à renseigner' if manquantes == 1 else 'questions à renseigner' }}{% endif %}</p>
+            <button type="button" class="button-secondary" data-zeros-notation hidden{% if demo %} disabled{% endif %}>Mettre 0 aux questions vides</button>
+            <button type="submit" name="action" value="enregistrer" class="button-secondary"{% if demo %} disabled{% endif %}>Enregistrer le brouillon</button>
+            <button class="primary" type="submit" name="action" value="preparer_verrouillage" aria-describedby="notation-restant"{% if demo %} disabled{% endif %}>Relire et verrouiller</button>
+          </div>
+        </form>
+      </section>
+    {% endif %}
+    {% if bareme_questions and verrouillee %}
+      <section class="panel panel-padded" aria-labelledby="bareme-copie">
+        <h2 id="bareme-copie">Barème de l’évaluation</h2>
+        {% for question in bareme_questions.values() %}{{ attendu_bareme(question, retour=true) }}{% endfor %}
+      </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

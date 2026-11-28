@@ -1,0 +1,17 @@
+.statistiques-grille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.statistiques-indicateurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .75rem; margin-bottom: 0; }
+.statistiques-indicateurs div, .statistiques-questions div { display: grid; gap: .2rem; padding: .6rem; border: 1px solid var(--line, #79879b); border-radius: .5rem; }
+.statistiques-indicateurs dt, .statistiques-questions dt { font-size: .875rem; }
+.statistiques-grille dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.statistiques-indicateurs dd { font-size: 1.375rem; }
+.statistiques-histogramme { display: grid; gap: .4rem; }
+.statistiques-histogramme div { display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(4rem, 2fr); gap: .5rem; }
+.statistiques-histogramme dd { display: grid; grid-template-columns: 1fr 2ch; gap: .55rem; align-items: center; text-align: end; }
+.statistiques-histogramme meter { width: 100%; min-width: 2rem; }
+.statistiques-questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: .5rem; }
+.statistiques-questions .intensite-0 { background: #fbe5e3; color: #602825; }
+.statistiques-questions .intensite-1 { background: #f8ecdc; color: #59442c; }
+.statistiques-questions .intensite-2 { background: #eeeedb; color: #4a4b29; }
+.statistiques-questions .intensite-3 { background: #e2f1e4; color: #234934; }
+.statistiques-questions .intensite-4 { background: #caead6; color: #1b452e; }
+@media (max-width: 700px) { .statistiques-grille { grid-template-columns: 1fr; } }

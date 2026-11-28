@@ -1,0 +1,18 @@
+{% macro lien_bareme(question, hors_tab=false) -%}
+  <a class="rubric-link" href="#bareme-{{ question }}" data-lien-bareme="{{ question }}" aria-label="Barème de la question {{ question }}"{% if hors_tab %} tabindex="-1"{% endif %}>Barème</a>
+{%- endmacro %}
+
+{% macro attendu_bareme(question, retour=false) -%}
+  <details id="bareme-{{ question.id }}" class="rubric-question" data-bareme-question="{{ question.id }}">
+    <summary>Barème de la question {{ question.id }} <span class="muted">{{ question.max_unites|libelle_points }}</span></summary>
+    <dl class="rubric-criteria">
+      {% for critere in question.criteres %}
+        <div>
+          <dt>{{ critere.id }} <span class="muted">{{ critere.max_unites|libelle_points }}</span></dt>
+          <dd>{{ critere.attendu or 'Attendu non renseigné.' }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+    {% if retour %}<a class="rubric-link" href="#question-{{ question.id }}">Revenir à la question {{ question.id }}</a>{% endif %}
+  </details>
+{%- endmacro %}

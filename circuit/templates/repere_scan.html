@@ -1,0 +1,6 @@
+{% macro lien_scan(copie, page, pages, libelle, y_pct=none) -%}
+  {% if page is integer and page > 0 and ('p%02d_vue.jpg'|format(page)) in pages -%}
+    {% set position = (y_pct is integer or y_pct is float) and 0 <= y_pct <= 100 -%}
+    <a class="scan-reference" href="#scan-{{ copie }}-{{ page }}" data-ouvrir-scan data-page-physique="{{ page }}"{% if position %} data-y-pct="{{ y_pct }}"{% endif %}>{{ libelle }}</a>
+  {%- endif %}
+{%- endmacro %}

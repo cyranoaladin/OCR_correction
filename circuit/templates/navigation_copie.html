@@ -1,0 +1,35 @@
+{% if navigation or demo %}
+<nav class="page-back poste-navigation" aria-label="File de correction"{% if navigation %} data-poste-copie="{{ copie }}" data-file-active="{{ file_active }}"{% endif %}>
+  <a class="poste-retour" href="{{ navigation.retour if navigation else url_for('toutes_les_copies') }}"{% if navigation %} data-retour-file{% endif %}>← Copies de l’évaluation</a>
+  {% if navigation %}
+  <div class="copie-controles">
+    {% if navigation.precedente %}
+      <a href="{{ navigation.precedente.action_url }}" data-copie-precedente aria-label="Copie précédente, {{ navigation.precedente.copie }}">← {{ navigation.precedente.copie }}</a>
+    {% endif %}
+    {% if navigation.position is not none %}
+      <span class="poste-position" aria-label="Copie {{ navigation.position }} sur {{ navigation.total }}">{{ navigation.position }} / {{ navigation.total }}</span>
+    {% elif navigation.total %}
+      <span>Hors de la file actuelle</span>
+    {% endif %}
+    {% if navigation.suivante %}
+      <a href="{{ navigation.suivante.action_url }}" data-copie-suivante aria-label="Copie suivante, {{ navigation.suivante.copie }}">{{ navigation.suivante.copie }} →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</nav>
+{% endif %}
+{% if poste_etape is defined %}
+  {% set ordre = ['notation', 'verification', 'arbitrage', 'bilan'] %}
+  {% set courante = ordre.index(poste_etape) %}
+  <nav class="poste-etapes" aria-label="Étapes de la correction" data-etapes-copie>
+    <ol>
+      {% for etape, titre in [('notation', 'Notation'), ('verification', 'Vérification IA'), ('arbitrage', 'Arbitrage'), ('bilan', 'Bilan')] %}
+        {% set progression = 'terminee' if loop.index0 < courante else ('active' if loop.index0 == courante else 'a_venir') %}
+        {% if motif_renoncement and etape == 'verification' %}{% set progression = 'non_faite' %}
+        {% elif motif_renoncement and etape == 'arbitrage' %}{% set progression = 'sans_objet' %}{% endif %}
+        <li data-etape="{{ etape }}"{% if progression == 'active' %} aria-current="step"{% endif %} data-progression="{{ progression }}">{% if progression == 'terminee' %}<span aria-hidden="true">✓</span> {% endif %}{{ titre }}{% if progression == 'terminee' %}<span class="visually-hidden">, étape terminée</span>{% elif progression == 'non_faite' %} : non faite{% elif progression == 'sans_objet' %} : sans objet{% endif %}</li>
+      {% endfor %}
+    </ol>
+    {% if motif_renoncement and not demo %}<p class="poste-motif-renoncement"><strong>Motif du professeur</strong> {{ motif_renoncement }}</p>{% endif %}
+  </nav>
+{% endif %}

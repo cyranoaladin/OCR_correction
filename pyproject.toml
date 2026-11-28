@@ -1,0 +1,12 @@
+[project]
+name = "atelier-correction"
+version = "0.2.14"
+requires-python = ">=3.12,<3.14"
+dependencies = ["fastapi", "uvicorn", "python-multipart", "httpx", "pillow", "pypdfium2", "reportlab", "sympy", "PyJWT[crypto]", "Flask>=3.1,<4", "a2wsgi>=1.10,<2"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+pythonpath = ["backend"]
+testpaths = ["tests"]

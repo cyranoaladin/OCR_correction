@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block titre %}La démarche{% endblock %}
+{% block corps %}
+<article class="demarche narrow">
+  <header class="intro-document">
+    <h1>Correction augmentée par l’intelligence artificielle</h1>
+    <p class="chapeau">Le professeur corrige chaque copie lui-même. Une intelligence artificielle (IA) intervient ensuite comme second regard. Elle vérifie, propose et aide à rédiger. Seul le professeur décide des points accordés.</p>
+    <p>Une IA peut se tromper, en lisant une écriture manuscrite comme en appréciant une réponse. C’est pour cela que le professeur corrige d’abord et décide de tout.</p>
+    <div class="document-actions">
+      <span>C’est la démarche que j’applique.</span>
+      {% if demo %}<a class="button" href="#demonstration">Voir la démonstration</a>{% endif %}
+    </div>
+  </header>
+
+  <section aria-labelledby="etapes">
+    <h2 id="etapes">Les cinq étapes, dans cet ordre</h2>
+    <ol class="etapes">
+      <li><strong>Le professeur corrige.</strong> Il lit la copie et attribue les points de chaque question, au quart de point, avec ses remarques. Il verrouille ensuite sa notation, qui est datée.</li>
+      <li><strong>L’IA corrige à son tour.</strong> Un modèle d’IA (Claude, de la société Anthropic) corrige ensuite la même copie, critère par critère, à partir du barème validé par le professeur. Les images de la copie au nom masqué sont transmises à ce service, hébergé par une société extérieure. Le professeur ne lui transmet pas ses points. Ils sont rangés dans un dossier que les programmes d’IA ont pour règle de ne jamais ouvrir. C’est une règle suivie, que l’outil ne peut pas vérifier lui-même. Il contrôle que la correction de l’IA est postérieure au verrouillage.</li>
+      <li><strong>Le professeur compare et décide.</strong> L’outil compare les deux corrections, question par question.
+        <ul>
+          <li>Si les deux corrections s’accordent, les points restent acquis.</li>
+          <li>Si l’IA trouve plus de points, le professeur voit ce qu’elle a relevé sur la copie. Il accepte ou refuse la hausse et inscrit son motif.</li>
+          <li>Si l’IA trouve moins de points, seul le professeur voit le signalement. Les points acquis restent les mêmes.</li>
+        </ul>
+        Le professeur peut revenir sur un arbitrage tant que le bilan n’est pas validé. Cette décision est enregistrée. Il accorde aussi les points dus aux copies de la même évaluation dont il a vérifié les réponses équivalentes.</li>
+      <li><strong>La note finale</strong> reprend les points initiaux et les points supplémentaires accordés par le professeur. Elle est ramenée sur 20 et arrondie au quart de point. Elle ne peut jamais être inférieure à la note du professeur.</li>
+      <li><strong>Annotations et bilan.</strong> L’IA aide à rédiger les annotations de la copie et le bilan (réussites, points à retravailler, plan de travail) à partir de la note finale. Le professeur s’engage à les relire et enregistre sa validation avant de publier.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="tracabilite">
+    <h2 id="tracabilite">Traçabilité</h2>
+    <p>Le registre date le verrouillage de la notation, la confrontation avec la vérification IA, chaque décision du professeur et la validation du bilan. Des points, une comparaison ou une décision retouchés sont refusés. Un bilan modifié demande une nouvelle validation.</p>
+    <p>Le registre est tenu sur l’ordinateur du professeur. Il n’est pas contrôlé par un organisme extérieur. Il protège contre les modifications accidentelles ou partielles. Il ne permet pas de prouver qu’il n’a pas été entièrement refait ni de certifier les dates auprès d’un tiers.</p>
+  </section>
+
+  {% if demo %}
+  <section class="demo-examples" aria-labelledby="demonstration">
+    <div class="section-heading">
+      <h2 id="demonstration">Voir la démonstration</h2>
+      <a href="{{ url_for('toutes_les_copies') }}">Voir le tableau des copies</a>
+    </div>
+    <p>Chaque copie fictive illustre un état du circuit. Les points du professeur, les propositions de l’IA et le bilan y sont écrits à l’avance, et aucune IA n’a corrigé ces copies.</p>
+    {% macro carte(code, route, titre, texte) %}
+      {% set ligne = lignes|selectattr('copie', 'equalto', code)|first %}
+      <li><a class="example-card" href="{{ url_for(route, copie=code) }}"><span class="copy-number">{{ code }}{% if ligne and ligne.nom %} · {{ ligne.nom }}{% endif %}</span><strong>{{ titre }}</strong><span>{{ texte }}</span></a></li>
+    {% endmacro %}
+    <ul class="example-grid">
+      {{ carte('D01', 'copie', 'Copie à noter', 'Le scan et la grille de points par question.') }}
+      {{ carte('D02', 'copie', 'Notation verrouillée', 'Les points datés, en attente du second regard.') }}
+      {% if 'D05' in lignes|map(attribute='copie')|list %}{{ carte('D05', 'copie', 'Vérification disponible', 'Le résultat est prêt à être comparé.') }}{% endif %}
+      {{ carte('D03', 'arbitrage', 'Hausse à décider', 'Une hausse proposée et un écart à la baisse signalé.') }}
+      {% if 'D06' in lignes|map(attribute='copie')|list %}{{ carte('D06', 'bilan', 'Bilan à relire', 'Les points et les retours disponibles pour relecture.') }}{% endif %}
+      {{ carte('D04', 'bilan', 'Bilan validé', 'Les points accordés, la note finale et les retours.') }}
+    </ul>
+    <p class="muted">Pour une question sur une copie réelle, adressez-vous au professeur.</p>
+  </section>
+  {% endif %}
+</article>
+{% endblock %}

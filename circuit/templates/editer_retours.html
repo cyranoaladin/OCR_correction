@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "repere_scan.html" import lien_scan %}
+{% macro ligne_commentaire(commentaire, numero) %}
+  <li data-commentaire-type data-identifiant="{{ commentaire.id }}" data-questions="{{ commentaire.questions|default([])|join(' ') }}">
+    <p id="commentaire-type-{{ numero }}" data-texte-commentaire>{{ commentaire.texte }}</p>
+    <button class="button-secondary" type="button" data-inserer-commentaire="{{ commentaire.texte }}" aria-label="Insérer le commentaire {{ numero }}" aria-describedby="commentaire-type-{{ numero }}">Insérer</button>
+  </li>
+{% endmacro %}
+{% block titre %}Modifier les retours{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='poste.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='retours.css') }}">
+  <script src="{{ url_for('static', filename='commentaires_types.js') }}" defer></script>
+{% endblock %}
+{% block corps %}
+{% set poste_etape = 'bilan' %}
+{% include 'navigation_copie.html' %}
+<nav class="page-back" aria-label="Retour"><a href="{{ url_for('bilan', copie=copie) }}">← Note finale et bilan</a></nav>
+<header class="page-heading"><div><h1>Modifier les retours</h1><p class="intro">Copie {{ copie }} · Appréciation, retours par question et plan de travail</p></div></header>
+{% if erreur %}
+  <div class="notice notice-error" role="alert">
+    <p>{{ erreur }}</p>
+    <p>Votre saisie est conservée dans ce formulaire.</p>
+    <a href="{{ url_for('modifier_retours', copie=copie) }}" target="_blank" rel="noopener">Consulter la version actuelle dans un nouvel onglet</a>
+  </div>
+{% endif %}
+<div class="workbench">
+  {% include "visionneuse.html" %}
+  <form class="workbench-content" method="post" action="{{ url_for('modifier_retours', copie=copie) }}" data-editer-retours>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="empreinte_bilan" value="{{ empreinte_bilan }}">
+    <input type="hidden" name="revision_notation" value="{{ revision_notation }}">
+    <nav class="editor-index" aria-label="Sections des retours">
+      <a href="#editer-appreciation">Appréciation</a>
+      <a href="#editer-questions">Questions</a>
+      {% if valeurs.annotations %}<a href="#editer-annotations">Annotations</a>{% endif %}
+      <a href="#editer-plan">Plan de travail</a>
+    </nav>
+    <details class="panel panel-padded" data-commentaires-types>
+      <summary>Commentaires types</summary>
+      {% if erreur_commentaires %}<p class="notice notice-warning">{{ erreur_commentaires }} Vous pouvez continuer à rédiger les retours.</p>
+      {% else %}
+          <div data-insertion-commentaires data-actualisation="{{ url_for('commentaires_types', copie=copie, format='json') }}" data-revision="{{ revision_commentaires }}" hidden>
+            <p>Insérez un commentaire dans le champ choisi. Le texte reste modifiable avant l’enregistrement.</p>
+            <label>Insérer dans
+              <select data-destination-commentaire>
+                <option value="retour-appreciation">Appréciation</option>
+                {% for q in questions %}<option value="retour-{{ loop.index }}" data-question="{{ q }}">Question {{ q }}</option>{% endfor %}
+                <option value="retour-plan">Plan de travail</option>
+              </select>
+            </label>
+            <ul class="feedback-list" data-liste-commentaires>
+              {% for commentaire in commentaires_types %}{{ ligne_commentaire(commentaire, loop.index) }}{% endfor %}
+            </ul>
+            <template data-modele-commentaire>{{ ligne_commentaire({'id': '', 'texte': ''}, 0) }}</template>
+            <p data-commentaires-vides hidden>Aucun commentaire proposé pour ce champ.</p>
+            <p class="visually-hidden" role="status" data-commentaire-etat></p>
+            <button class="button-secondary" type="button" data-actualiser-commentaires>Actualiser les commentaires</button>
+          </div>
+        <a href="{{ url_for('commentaires_types', copie=copie) }}" target="_blank" rel="noopener" data-gerer-commentaires>Gérer les commentaires types dans un nouvel onglet</a>
+      {% endif %}
+    </details>
+    <section class="panel panel-padded editor-fields" aria-labelledby="editer-appreciation">
+      <h2 id="editer-appreciation" tabindex="-1">Appréciation</h2>
+      <label class="visually-hidden" for="retour-appreciation">Appréciation</label>
+      <textarea id="retour-appreciation" name="appreciation" rows="4">
+{{ valeurs.appreciation }}</textarea>
+    </section>
+    <section class="panel panel-padded editor-fields" aria-labelledby="editer-questions">
+      <h2 id="editer-questions" tabindex="-1">Retours par question</h2>
+      {% for question, maximum in questions.items() %}
+        <div class="editor-question" data-question-circuit="{{ question }}">
+          <div class="editor-question-heading">
+            <label for="retour-{{ loop.index }}">Question {{ question }}</label>
+            {% if question in points %}<span class="editor-points" id="points-retenus-{{ loop.index }}"><span class="visually-hidden">Points retenus </span><span data-points-retenus="{{ question }}">{{ points[question]|pts }} / {{ maximum|pts }}</span></span>{% endif %}
+          </div>
+          <textarea id="retour-{{ loop.index }}" name="retour_{{ question }}" rows="2"{% if question in points %} aria-describedby="points-retenus-{{ loop.index }}"{% endif %}>
+{{ valeurs.retours.get(question, '') }}</textarea>
+        </div>
+      {% endfor %}
+    </section>
+    {% if valeurs.annotations %}
+      <section class="panel panel-padded editor-fields" aria-labelledby="editer-annotations">
+        <h2 id="editer-annotations" tabindex="-1">Annotations de la copie</h2>
+        {% for indice, texte in valeurs.annotations|dictsort %}
+          {% set annotation = annotations.get(indice, {}) %}
+          <div class="editor-annotation">
+            <label>Annotation {{ indice + 1 }}{% if annotation.page %} · page {{ annotation.page }}{% endif %}{% if annotation.critere %} · critère {{ annotation.critere }}{% endif %}
+              <textarea name="annotation_{{ indice }}" rows="2">
+{{ texte }}</textarea>
+            </label>
+            {{ lien_scan(copie, annotation.page, pages, 'Voir dans la copie', y_pct=annotation.y_pct) }}
+          </div>
+        {% endfor %}
+      </section>
+    {% endif %}
+    <section class="panel panel-padded editor-fields" aria-labelledby="editer-plan">
+      <h2 id="editer-plan" tabindex="-1">Plan de travail</h2>
+      <label>Une action par ligne <textarea id="retour-plan" name="plan_de_travail" rows="4">
+{{ valeurs.plan_de_travail }}</textarea></label>
+    </section>
+    <div class="editor-actions" data-retours-actions>
+      <p class="editor-state" role="status" data-retours-etat data-brouillon-modifie="{{ 'true' if erreur else 'false' }}">{% if erreur %}Saisie non enregistrée{% else %}Le bilan sera à relire après l’enregistrement.{% endif %}</p>
+      <button class="primary" type="submit">Enregistrer les retours</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

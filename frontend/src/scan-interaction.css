@@ -1,0 +1,14 @@
+.scan-drawing-form {
+  display: grid;
+  gap: .48rem;
+  padding: .58rem .72rem;
+  background: var(--green-pale);
+}
+
+.scan-drawing-form p { margin: 0; }
+.scan-coordinate-fields { display: grid; gap: .38rem; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); }
+.scan-coordinate-fields label { font-size: .8rem; }
+.scan-coordinate-fields input { min-width: 0; min-height: 2.25rem; }
+.scan-coordinates-error { color: var(--atelier-erreur); font-size: .85rem; }
+.scan-viewport:focus-visible, .scan-drawing:focus-visible { outline: 3px solid var(--atelier-focus); outline-offset: -4px; }
+.scan-drawing .scan-draft { pointer-events: none; }

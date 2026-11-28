@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% from "bareme_question.html" import attendu_bareme %}
+{% from "repere_scan.html" import lien_scan %}
+{% block titre %}Arbitrage {{ copie }}{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='poste.css') }}">
+  {% if not demo %}<script src="{{ url_for('static', filename='arbitrage.js') }}" defer></script>{% endif %}
+{% endblock %}
+
+{% macro statut_question(q, v) -%}
+  {% if v.nature == 'accord' %}<span class="status status-success">Accord</span>
+  {% elif v.nature == 'baisse_signalee' %}<span class="status">IA plus sévère</span>
+  {% elif q not in decisions %}<span class="status status-warning">Hausse proposée de {{ v.ecart|pts }}</span>
+  {% elif decisions[q].accepte %}<span class="status status-success">{{ 'Hausse partielle' if decisions[q].points|default(v.ia) < v.ia else 'Hausse acceptée' }}</span>
+  {% else %}<span class="status">Hausse refusée</span>{% endif %}
+{%- endmacro %}
+
+{% macro detail_question(q, v, attente) -%}
+  {% set decision = decisions.get(q) %}
+  {% set points_arbitres = decision.points|default(v.ia) if decision and decision.accepte else v.professeur %}
+  <dl class="question-scores poste-scores">
+    <div><dt>Professeur</dt><dd>{{ v.professeur|pts }}</dd></div>
+    <div><dt>IA</dt><dd>{{ v.ia|pts }}</dd></div>
+    {% if attente %}<div class="poste-score-hausse"><dt>Écart</dt><dd>+{{ v.ecart|pts }}</dd></div>{% endif %}
+    {% if v.nature == 'baisse_signalee' %}<div><dt>Points conservés</dt><dd>{{ v.professeur|pts }}</dd></div>{% endif %}
+    {% if decision and decision.accepte %}<div><dt>Points retenus à l’arbitrage</dt><dd>{{ points_arbitres|pts }}</dd></div>{% endif %}
+    {% if q in rectifications|default({}) %}
+      <div><dt>Points après rectification</dt><dd>{{ [rectifications[q], points_arbitres]|max|pts }}</dd></div>
+    {% endif %}
+  </dl>
+  {% if saisie.commentaires.get(q) %}<p class="teacher-comment"><strong>Votre commentaire</strong> {{ saisie.commentaires[q] }}</p>{% endif %}
+  {% if conforme and detail.get(q) and v.nature != 'accord' %}
+    <details class="criteria"{% if attente %} open{% endif %}>
+      <summary>Preuves par critère</summary>
+      <div class="table-scroll">
+        <table class="criteria-table">
+          <thead><tr><th scope="col">Critère</th><th scope="col" class="numeric">Points IA</th><th scope="col">Preuve et justification</th></tr></thead>
+          <tbody>
+            {% for c in detail[q] %}
+              {% set preuve = c.preuve|default('', true)|string|trim %}
+              {% set repere = lien_scan(copie, c.page_pdf, pages, 'Voir la preuve') %}
+              {% set preuve_faible = (c.unites or preuve) and (not repere or preuve|lower in ('', '(copie fictive)', 'à localiser sur la copie')) %}
+              <tr>
+                <th scope="row">{{ c.id }}</th>
+                <td class="numeric">{{ c.unites|pts }}</td>
+                <td>
+                  {% if c.preuve %}<p><strong>{{ c.preuve }}</strong></p>{% endif %}
+                  {% if c.justification %}<p>{{ c.justification }}</p>{% endif %}
+                  {% if repere %}<p>{{ repere }}</p>{% endif %}
+                  {% if preuve_faible %}<p class="status status-warning" data-preuve-faible>À localiser sur la copie</p>
+                    {% if not repere and pages %}<p><a href="#scan-arbitrage">Parcourir les pages du scan</a></p>{% endif %}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endif %}
+  {% if q in bareme_questions %}{{ attendu_bareme(bareme_questions[q]) }}{% endif %}
+  {% if v.nature == 'hausse_proposee' and q in decisions %}
+    <p class="decision-history"><strong>{{ 'Acceptée' if decisions[q].accepte else 'Refusée' }} le {{ decisions[q].le|jour }}</strong><span>{{ decisions[q].motif }}</span></p>
+    {% if not demo and decisions[q].accepte and en_attente is defined %}
+      <p class="poste-action-harmoniser"><a class="button button-secondary" href="{{ url_for('harmonisation', source=copie, question=q, origine='arbitrage') }}">Harmoniser cette hausse</a></p>
+    {% endif %}
+    {% if not valide %}
+      <details class="cancel-action">
+        <summary>Annuler cette décision</summary>
+        <form method="post" action="{{ url_for('annuler_arbitrage', copie=copie, question=q) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="revision_confrontation" value="{{ revision_confrontation }}">
+          <input type="hidden" name="revision_decision" value="{{ revisions_decisions[q] }}">
+          <p>Les rectifications déjà confirmées restent acquises.</p>
+          <label>Motif de l’annulation <input type="text" name="motif" minlength="8" required{% if demo %} disabled{% endif %}></label>
+          <button class="button-secondary" type="submit"{% if demo %} disabled{% endif %}>Confirmer l’annulation</button>
+        </form>
+      </details>
+    {% endif %}
+  {% elif attente and conforme %}
+    <form class="decision-form poste-decision" method="post" action="{{ url_for('arbitrer', copie=copie, question=q) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="revision_confrontation" value="{{ revision_confrontation }}">
+      <input type="hidden" name="revision_question" value="{{ revisions_decisions_a_prendre[q] }}">
+      <input type="hidden" name="continuer_arbitrage" value="" data-continuer-arbitrage>
+      <input type="hidden" name="decision_{{ q }}" value="">
+      <fieldset>
+        <legend>Votre décision</legend>
+        <div class="poste-choix">
+          <label><input type="radio" name="decision" value="accepter" required{% if demo %} disabled{% endif %}> Accepter la hausse</label>
+          <label><input type="radio" name="decision" value="refuser"{% if demo %} disabled{% endif %}> Refuser</label>
+        </div>
+      </fieldset>
+      <label>Points retenus si vous acceptez <input type="text" inputmode="decimal" name="points_acceptes" value="{{ v.ia|pts }}"{% if demo %} disabled{% endif %}></label>
+      <label>Motif <input type="text" name="motif" minlength="8" required{% if demo %} disabled{% endif %}></label>
+      {% if not demo %}<label data-motifs-arbitrage hidden>Motif prédéfini
+        <select data-motif-arbitrage>
+          <option value="">Choisir un motif</option>
+          <option>La preuve est confirmée sur le scan.</option>
+          <option>La démarche satisfait le critère du barème.</option>
+          <option>La preuve correspond à un autre critère.</option>
+          <option>Les éléments visibles ne justifient pas ce crédit.</option>
+        </select>
+      </label>{% endif %}
+      <button class="primary" type="submit"{% if demo %} disabled{% endif %}>Enregistrer la décision</button>
+    </form>
+  {% endif %}
+{%- endmacro %}
+
+{% block corps %}
+{% set poste_etape = 'arbitrage' %}
+{% include 'navigation_copie.html' %}
+<header class="page-heading poste-heading">
+  <div><h1>Arbitrage</h1><p class="intro">Copie {{ copie }}{% if nom %} · {{ nom }}{% endif %}</p></div>
+  {% if en_attente %}<p class="status status-warning">{{ en_attente }} {% if en_attente == 1 %}hausse à décider{% else %}hausses à décider{% endif %}</p>
+  {% else %}<p class="status status-success">Arbitrages terminés</p>{% endif %}
+</header>
+{% if pages %}<a class="poste-raccourci" href="#poste-contenu">Accéder à l’arbitrage</a>{% endif %}
+{% if demo %}<p class="notice demo-note">Ce résultat de vérification a été écrit à l’avance. Seul un écart à la hausse peut conduire à une augmentation des points.</p>{% endif %}
+{% if not conforme %}
+  <div class="notice notice-error" role="alert">
+    <strong>Le fichier de correction IA a changé depuis la confrontation.</strong>
+    <p>Ses preuves sont masquées. Rétablissez la version confrontée avant de prendre une nouvelle décision.</p>
+    {% if preuve_erreur %}<p>{{ preuve_erreur }}</p>{% endif %}
+  </div>
+{% endif %}
+<div class="workbench poste-workbench">
+  {% with scan_ancre = 'scan-arbitrage' %}{% include "visionneuse.html" %}{% endwith %}
+  <div class="workbench-content arbitrage-content" id="poste-contenu">
+    {% if bilan_disponible|default(true) %}
+      <section class="panel panel-padded poste-suite poste-suite-bilan" aria-labelledby="bilan-suivant">
+        <h2 id="bilan-suivant">Les points sont arrêtés</h2>
+        <a class="button" id="decision-suivante" href="{{ url_for('bilan', copie=copie) }}">Note finale et bilan</a>
+      </section>
+    {% endif %}
+    {% if en_attente %}
+      <section class="poste-urgences" aria-labelledby="arbitrages-en-attente" data-arbitrages-en-attente>
+        <h2 id="arbitrages-en-attente">Hausses à décider</h2>
+        {% for q, v in conf.questions.items() if v.nature == 'hausse_proposee' and q not in decisions %}
+          <article class="panel question-panel question-open" data-arbitrage-question="{{ q }}" data-question-circuit="{{ q }}">
+            <div class="question-header"><h3{% if loop.first %} id="decision-suivante"{% endif %}{% if conforme and not demo %} tabindex="0" data-raccourcis-arbitrage aria-keyshortcuts="A R" aria-describedby="aide-arbitrage-{{ loop.index }}"{% endif %}>Question {{ q }}</h3>{{ statut_question(q, v) }}</div>
+            {% if conforme and not demo %}<p id="aide-arbitrage-{{ loop.index }}" class="muted poste-aide">Avec le focus sur la question, A sélectionne « Accepter » et R sélectionne « Refuser ».</p>{% endif %}
+            {{ detail_question(q, v, true) }}
+          </article>
+        {% endfor %}
+      </section>
+    {% endif %}
+    {% set autres = conf.questions|length - (en_attente|default(0)) %}
+    {% if autres %}
+      <details class="panel poste-comparaison" data-arbitrages-secondaires>
+        <summary><span>Comparaison et décisions</span><span class="muted">{{ autres }} {{ 'question' if autres == 1 else 'questions' }}</span></summary>
+        <div class="poste-comparaison-liste">
+          {% for q, v in conf.questions.items() if v.nature != 'hausse_proposee' or q in decisions %}
+            <details class="poste-question-secondaire" data-arbitrage-secondaire data-arbitrage-question="{{ q }}" data-question-circuit="{{ q }}">
+              <summary><span>Question {{ q }}</span>{{ statut_question(q, v) }}</summary>
+              <div class="poste-question-detail">{{ detail_question(q, v, false) }}</div>
+            </details>
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
+    {% if not decisions and not valide %}
+      <details class="panel panel-padded cancel-action">
+        <summary>Écarter cette vérification IA</summary>
+        <form method="post" action="{{ url_for('annuler_confrontation', copie=copie) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="revision_confrontation" value="{{ revision_confrontation }}">
+          <p>La vérification et sa confrontation sont archivées. Vous pourrez lancer une nouvelle vérification.</p>
+          <label>Motif <input type="text" name="motif" minlength="8" required{% if demo %} disabled{% endif %}></label>
+          <button type="submit" class="button-secondary"{% if demo %} disabled{% endif %}>Écarter la vérification</button>
+        </form>
+      </details>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

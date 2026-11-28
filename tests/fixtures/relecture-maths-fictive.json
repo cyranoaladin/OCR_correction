@@ -1,0 +1,45 @@
+{
+  "read": {
+    "regions": [
+      {
+        "page_id": "page-fictive",
+        "box": [
+          0.051,
+          0.214,
+          0.421,
+          0.371
+        ],
+        "kind": "formula",
+        "text": "x² − 4 = 0\nx² = 4\nx = 2 ou x = −2",
+        "presentation": "\\begin{gathered}x^2 - 4 = 0\\\\x^2 = 4\\\\x = 2\\ \\text{ou}\\ x = -2\\end{gathered}",
+        "question": "Q1",
+        "issue": null,
+        "impact": 0,
+        "alternatives": [],
+        "crossed_out": false,
+        "margin": false,
+        "continued": false
+      }
+    ]
+  },
+  "grade": {
+    "proposals": [
+      {
+        "criterion_id": "M1",
+        "points": "1",
+        "region_id": "region-fictive",
+        "quote": "x² − 4 = 0\nx² = 4\nx = 2 ou x = −2",
+        "observation": "La copie isole correctement x², puis déduit les deux valeurs de x dont le carré vaut 4. Cette démarche équivalente est valide sans factorisation.",
+        "contradiction": false
+      },
+      {
+        "criterion_id": "M2",
+        "points": "1",
+        "region_id": "region-fictive",
+        "quote": "x = 2 ou x = −2",
+        "observation": "Les deux solutions réelles exactes et opposées sont données, sans valeur supplémentaire.",
+        "contradiction": false
+      }
+    ]
+  }
+}

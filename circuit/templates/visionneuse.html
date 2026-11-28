@@ -1,0 +1,37 @@
+{% if pages %}
+<section class="panel viewer" aria-label="Scan de la copie" data-visionneuse data-zoom="100"{% if scan_ancre %} id="{{ scan_ancre }}" tabindex="-1"{% endif %}>
+  <div class="viewer-toolbar">
+    <h2>Copie numérisée</h2>
+    <div class="viewer-controls" data-viewer-controls hidden>
+      <label>Page
+        <select data-page-select>
+          {% for page in pages %}<option value="{{ loop.index }}">{{ page[1:3]|int }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Zoom
+        <select data-zoom-select>
+          <option value="100">100 %</option>
+          <option value="125">125 %</option>
+          <option value="150">150 %</option>
+          <option value="200">200 %</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <p class="visually-hidden" role="status" data-scan-status></p>
+  <p id="raccourcis-scan-{{ copie }}" class="visually-hidden" data-raccourcis-scan>Page précédente et Page suivante changent de page. Plus et moins ajustent le zoom.</p>
+  <div class="scan-scroll" tabindex="0" role="region" aria-label="Pages de la copie">
+    {% for page in pages %}
+      {% set physique = page[1:3]|int %}
+      {% set scan_url = url_for('page', copie=copie, fichier=page) %}
+      <figure id="scan-{{ copie }}-{{ physique }}" data-scan-page="{{ loop.index }}" data-page-physique="{{ physique }}">
+        <figcaption><a href="{{ scan_url }}" target="_blank" rel="noopener">Ouvrir la page {{ physique }} en grand</a></figcaption>
+        <div class="scan-sheet">
+          <img src="{{ url_for('page', copie=copie, fichier=page, w=1600) }}" alt="Page {{ physique }} de la copie {{ copie }}"{% if not loop.first %} loading="lazy"{% endif %}>
+          <span class="scan-marker" data-repere-scan aria-hidden="true" hidden></span>
+        </div>
+      </figure>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}

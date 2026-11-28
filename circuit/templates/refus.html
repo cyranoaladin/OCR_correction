@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titre %}Étape refusée{% endblock %}
+{% block corps %}
+<section class="narrow panel refusal">
+  <h1>Étape refusée</h1>
+  <p class="notice notice-error" role="alert">{{ message }}</p>
+  {% if copie %}
+    <a class="button button-secondary" href="{{ url_for('copie', copie=copie) }}">Retour à la copie</a>
+  {% else %}
+    <a class="button button-secondary" href="{{ url_for('toutes_les_copies') }}">Retour à la liste</a>
+  {% endif %}
+</section>
+{% endblock %}

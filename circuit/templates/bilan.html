@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% from "bareme_question.html" import lien_bareme, attendu_bareme %}
+{% from "repere_scan.html" import lien_scan %}
+{% block titre %}Bilan {{ copie }}{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='poste.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='retours.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='impression.css') }}" media="print">
+  <script src="{{ url_for('static', filename='impression.js') }}" defer></script>
+{% endblock %}
+{% block corps %}
+{% set poste_etape = 'bilan' %}
+{% if demo or navigation is not defined %}
+  <nav class="page-back" aria-label="Retour"><a href="{{ url_for('arbitrage', copie=copie) }}">← Vérification IA</a></nav>
+{% else %}
+  {% include 'navigation_copie.html' %}
+{% endif %}
+<header class="page-heading">
+  <div><h1>Note finale et bilan</h1><p class="intro">Copie {{ copie }}{% if nom %} · {{ nom }}{% endif %}</p></div>
+  {% if trace and trace.validation_bilan %}<p class="status status-success">Bilan validé le {{ trace.validation_bilan|jour }}</p>
+  {% elif revision_requise %}<p class="status status-warning">Révision à valider</p>{% endif %}
+</header>
+{% if demo %}<p class="notice demo-note">La note finale inclut les points supplémentaires accordés par le professeur. Le bilan de cette copie fictive a été écrit à l’avance.</p>{% endif %}
+{% if trace and trace.get('verification_ia_realisee', true) is sameas false %}<p class="notice">Copie terminée sans vérification IA.</p>{% endif %}
+{% if empreinte_journal %}<details class="journal-technique"><summary>Détails techniques</summary>
+  <p class="muted">Empreinte du journal · {{ empreinte_journal.n }} / <code>{{ empreinte_journal.empreinte }}</code></p>
+</details>{% endif %}
+{% if bilan_erreur %}
+  <div class="notice notice-error" role="alert">
+    <p>{{ bilan_erreur }}</p>
+    {% if not demo and not bilan_reparable %}<p>Rétablissez le bilan enregistré, puis actualisez cette page.</p>
+      <details><summary>Détails techniques</summary><p>Fichier du bilan <code>04_bilans/{{ copie }}/bilan.json</code></p></details>{% endif %}
+  </div>
+{% elif revision_requise %}<p class="notice notice-warning" role="status">Les points ou le bilan ont changé. Relisez les retours et les annotations, puis confirmez la nouvelle version.</p>{% endif %}
+<section class="panel panel-padded grade-overview bilan-summary" aria-label="Note de la copie">
+  <dl>
+    <div class="final-grade"><dt>Note finale</dt><dd>{{ note.note_sur_20|note }} <span>/ 20</span></dd></div>
+    <div><dt>Note initiale du professeur</dt><dd>{{ note.note_professeur_sur_20|note }} <span>/ 20</span></dd></div>
+    <div><dt>Points ajoutés</dt><dd>+{{ note.points_ajoutes_sur_20|note }} <span>sur 20</span></dd><dd class="grade-caption">{{ note.hausses_acceptees }} {% if note.hausses_acceptees < 2 %}question revalorisée{% else %}questions revalorisées{% endif %}</dd></div>
+  </dl>
+</section>
+{% if not demo and questions_bilan is defined %}
+  <div class="bilan-links bilan-toolbar" aria-label="Actions sur le bilan" role="group">
+    {% if bilan_erreur and not bilan_reparable %}
+      <a class="button" href="{{ url_for('bilan', copie=copie) }}" data-action-bilan="actualiser">Actualiser le bilan</a>
+    {% elif bilan_erreur or not bilan %}
+      <a class="button" href="{{ url_for('modifier_retours', copie=copie) }}" data-action-bilan="rediger" data-modifier-retours>{{ 'Corriger les retours' if bilan_erreur else 'Rédiger les retours' }}</a>
+    {% elif trace and trace.validation_bilan %}
+      <a class="button" href="{{ url_for('apercu_eleve', copie=copie) }}" data-action-bilan="apercu">Aperçu élève</a>
+    {% else %}
+      <a class="button" href="#validation-bilan" data-action-bilan="relire">Aller à la validation</a>
+    {% endif %}
+    {% if bilan and not bilan_erreur %}
+      <a class="button button-secondary" href="{{ url_for('modifier_retours', copie=copie) }}" data-modifier-retours>Modifier les retours</a>
+    {% endif %}
+    {% if not bilan_erreur and not (trace and trace.validation_bilan) %}
+      <a class="button button-secondary" href="{{ url_for('apercu_eleve', copie=copie) }}">Aperçu élève</a>
+    {% endif %}
+    <a class="button button-secondary" href="{{ url_for('harmonisation', source=copie, origine='reexamen') }}">Réexaminer les points</a>
+    <button class="button-secondary" type="button" data-imprimer hidden>Imprimer le bilan</button>
+  </div>
+{% endif %}
+<div class="workbench">
+  {% include "visionneuse.html" %}
+  <div class="workbench-content">
+    {% if bilan and bilan.appreciation %}
+      <section class="panel panel-padded" aria-labelledby="appreciation-heading">
+        <h2 id="appreciation-heading">Appréciation</h2>
+        <p>{{ bilan.appreciation }}</p>
+      </section>
+    {% elif not bilan and not bilan_erreur %}
+      <p class="notice">Le bilan de cette copie n’est pas encore rédigé.</p>
+    {% endif %}
+    {% if questions_bilan is defined and questions_bilan %}
+      <section class="panel" aria-labelledby="questions-heading">
+        <div class="panel-heading"><h2 id="questions-heading">Points et retours par question</h2></div>
+        <table class="grading-table">
+          <thead><tr><th scope="col">Question</th><th scope="col" class="numeric">Points</th><th scope="col">Retour</th></tr></thead>
+          <tbody>
+            {% for q in questions_bilan %}
+              <tr id="question-{{ q.id }}" data-question-circuit="{{ q.id }}">
+                <th scope="row">{{ q.id }}{% if q.id in bareme_questions %}{{ lien_bareme(q.id) }}{% endif %}</th>
+                <td class="numeric nowrap"><strong>{{ q.points|pts }}</strong> <span class="muted">/ {{ q.maximum|pts }}</span></td>
+                <td>{% if q.retour %}{{ q.retour }}{% else %}<span class="muted">Sans retour</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    {% elif bilan and bilan.get('questions') %}
+      <section class="panel panel-padded" aria-labelledby="questions-heading"><h2 id="questions-heading">Retours par question</h2>
+        {% for q in bilan.questions %}<p><strong>{{ q.id }}</strong> {{ q.retour }}</p>{% endfor %}
+      </section>
+    {% endif %}
+    {% if bilan and bilan.annotations %}
+      <section class="panel panel-padded" aria-labelledby="annotations-heading">
+        <h2 id="annotations-heading">Annotations de la copie</h2>
+        <ul class="feedback-list">
+          {% for annotation in bilan.annotations %}
+            <li>
+              {% if annotation.page or annotation.critere %}<span class="annotation-ref">{% if annotation.page %}Page {{ annotation.page }}{% endif %}{% if annotation.page and annotation.critere %} · {% endif %}{% if annotation.critere %}Critère {{ annotation.critere }}{% endif %}</span>{% endif %}
+              <p>{{ annotation.texte }}</p>
+              {% if annotation.ancre %}<p class="muted">Repère · {{ annotation.ancre }}</p>{% endif %}
+              {% set repere = lien_scan(copie, annotation.page, pages, 'Voir dans la copie', y_pct=annotation.y_pct) %}
+              {{ repere }}
+              {% if annotation.page and not repere %}<p class="muted evidence-missing">Page indisponible dans le scan.</p>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+    {% if bareme_questions %}
+      <section class="panel panel-padded" aria-labelledby="bareme-bilan">
+        <h2 id="bareme-bilan">Barème de l’évaluation</h2>
+        {% for question in bareme_questions.values() %}{{ attendu_bareme(question, retour=true) }}{% endfor %}
+      </section>
+    {% endif %}
+    {% if bilan %}
+      {% for titre, rubrique in [('Réussites', bilan.reussites), ('Priorités', bilan.priorites), ('Plan de travail', bilan.plan_de_travail)] %}
+        {% if rubrique %}
+          <section class="panel panel-padded feedback-section"><h2>{{ titre }}</h2>
+            <ul class="feedback-list">
+              {% for item in rubrique %}
+                <li>
+                  {% if item is mapping %}
+                    <p>{{ item.texte or item.conseil or item.values()|select('string')|join(' · ') }}</p>
+                    {% if item.question or item.criteres or item.page %}
+                      <div class="annotation-ref feedback-ref">
+                        {% if item.question %}<span>Question {{ item.question }}</span>{% endif %}
+                        {% if item.criteres %}<span>Critères {{ item.criteres if item.criteres is string else item.criteres|join(', ') }}</span>{% endif %}
+                        {% if item.page %}<span>Page {{ item.page }}</span>{% endif %}
+                      </div>
+                    {% endif %}
+                  {% else %}{{ item }}{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </section>
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {% if bilan and not bilan_erreur and not (trace and trace.validation_bilan) %}
+      <section class="panel panel-padded final-actions" aria-labelledby="validation-heading" id="validation-bilan" tabindex="-1">
+        <h2 id="validation-heading">{% if revision_requise %}Valider la nouvelle version{% else %}Valider le bilan{% endif %}</h2>
+        <p>Relisez les retours et les annotations à partir des points indiqués.</p>
+        {% if retours_manquants and not demo %}
+          <div class="notice notice-warning" role="status">
+            <p>Un retour est recommandé pour {% if retours_manquants|length == 1 %}cette question{% else %}ces questions{% endif %}. La validation reste possible.</p>
+            <ul>
+              {% for question, index in retours_manquants.items() %}
+                <li data-retour-manquant="{{ question }}"><a href="{{ url_for('modifier_retours', copie=copie, _anchor='retour-' ~ index) }}">Rédiger le retour pour la question {{ question }}</a></li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+        <form method="post" action="{{ url_for('valider_bilan', copie=copie) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="empreinte_bilan" value="{{ empreinte_bilan }}">
+          <input type="hidden" name="revision_notation" value="{{ revision_notation }}">
+          <button class="primary" type="submit"{% if demo %} disabled{% endif %}>{% if revision_requise %}Confirmer la nouvelle validation{% else %}Valider le bilan{% endif %}</button>
+        </form>
+      </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
